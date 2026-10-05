@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+## User settings
+xcuserdata/
+*.xcuserstate
+
+## Derived data / caches (e.g. default Xcode build location)
+DerivedData/
+
+## Obj-C/Swift specific
+*.hmap
+
+# xcodegen-generated project file — regenerate with `xcodegen generate` (see project.yml).
+# It churns on every generate/Xcode open, so keep it out of git — project.yml is the source of truth.
+**/DeepHappy.xcodeproj/
+
+.build/
+
+## Xcode build output (e.g. `xcodebuild ... -derivedDataPath ./build` writes here).
+## Compiled artifacts must never be committed.
+build/
+
+## Claude Code agent worktrees — tooling scratch, never part of the tree.
+.claude/worktrees/
+
+## Full reports written by scripts/docs-check.sh and scripts/docs-sweep.sh — unfiltered,
+## regenerated on every run, each script owns its own file.
+.docs-check.log
+.docs-sweep.log
