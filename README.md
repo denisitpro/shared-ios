@@ -72,8 +72,10 @@ API:
   probe), `refreshIfMissing()`, `refreshOnLaunch()`, `settledRegion()`, `updates: AsyncStream<DetectedRegion>`.
   `fetch` is injectable (`RegionDetector.urlSessionFetch(session:timeout:)` by default), so tests never hit the network.
 - `@MainActor @Observable RegionDetectionModel`: `region`, `isDetecting`, `lastError`, `load()`, `detectOnLaunch()`,
-  `redetect()`, `countryName(in:)`.
-- `RegionFooter`: wording, colours and accessibility identifiers come from the app.
+  `redetect()`, `countryName(in:)`. Callbacks: `onRegionChange(old, new)` only when the country changed;
+  `onRedetectFinished(region)` after every `redetect()` (success or failure, same country included; not for launch),
+  e.g. to reset host quarantine and health-check.
+- `RegionFooter`: `Copy.regionText` is `@MainActor` (not `@Sendable`); wording, colours and accessibility identifiers come from the app.
 
 A failed refresh keeps the last known country, sets `errorDescription` / `lastError`, and never advances `checkedAt`.
 

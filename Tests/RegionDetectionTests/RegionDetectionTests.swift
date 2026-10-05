@@ -278,4 +278,24 @@ struct ModelTests {
         await m.redetect()
         #expect(m.countryName(in: Locale(identifier: "en_US")) == "Singapore")
     }
+
+    @Test func redetectFinishedFiresForSameCountryAndForFailure() async {
+        let net = FakeNetwork([cfHost: .text(trace("SG"))])
+        var finished: [DetectedRegion] = []
+        var changes = 0
+        let m = RegionDetectionModel(
+            detector: RegionDetector(fetch: net.fetch, store: MemoryStore(region("SG"))),
+            onRegionChange: { _, _ in changes += 1 },
+            onRedetectFinished: { finished.append($0) }
+        )
+        await m.load()
+        await m.redetect()                       // same country
+        #expect(finished.count == 1 && finished[0].errorDescription == nil)
+        #expect(changes == 0)
+        net.set(cfHost, .fail); net.set(isHost, .fail)
+        await m.redetect()                       // failure
+        #expect(finished.count == 2 && finished[1].errorDescription != nil)
+        await m.detectOnLaunch()                 // launch does not fire it
+        #expect(finished.count == 2)
+    }
 }

@@ -3,16 +3,16 @@ import SwiftUI
 /// The quiet "Auto-detected region: Singapore ↻" footer. Everything the app
 /// owns — wording, colours, accessibility identifiers — is injected.
 public struct RegionFooter: View {
-    public struct Copy: Sendable {
+    public struct Copy {
         /// Full line for a country name (`nil` while unknown), e.g. "Auto-detected region: \(name ?? "n/a")".
-        public var regionText: @Sendable (_ countryName: String?) -> String
+        public var regionText: @MainActor (_ countryName: String?) -> String
         public var redetectLabel: String
         public var detectingLabel: String
         /// Shown when the last refresh failed, e.g. "Couldn't refresh".
         public var failureText: String
 
         public init(
-            regionText: @escaping @Sendable (_ countryName: String?) -> String,
+            regionText: @escaping @MainActor (_ countryName: String?) -> String,
             redetectLabel: String,
             detectingLabel: String,
             failureText: String
