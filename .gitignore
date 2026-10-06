@@ -28,3 +28,6 @@ build/
 ## regenerated on every run, each script owns its own file.
 .docs-check.log
 .docs-sweep.log
+
+# SwiftPM
+.swiftpm/
