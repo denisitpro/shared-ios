@@ -8,6 +8,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 |---|---|
 | `RegionDetection` | Public-IP country detector + "Auto-detected region" footer view |
 | `BuildInfo` | `Finsumo 1.8.0 (build 836) · 3c973eb-dirty` version string + tap-to-copy footer view |
+| `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
 
 ## Adopting in an xcodegen app
 
@@ -27,6 +28,8 @@ targets:
         product: RegionDetection
       - package: SharedIOS
         product: BuildInfo
+      - package: SharedIOS
+        product: TimeZonePicker
 ```
 
 Then `xcodegen generate`. Versions are git tags (`0.1.0`, `0.2.0`, ...); apps pin with `from:`.
@@ -116,6 +119,53 @@ preBuildScripts:
 
 Git-ignore the `Generated/` directory so the generated file never makes the tree "dirty".
 (A script file inside the package is not run by SwiftPM; each app keeps its own copy.)
+
+## TimeZonePicker
+
+```swift
+import TimeZonePicker
+
+// The host owns the NavigationStack, the storage and the footnote.
+@AppStorage("timeZoneID") private var timeZoneID = "UTC"   // any IANA identifier String Binding works
+
+Section {
+    TimeZoneSettingRow(
+        selection: $timeZoneID,
+        copy: .init(title: String(localized: "Time zone"),
+                    picker: .init(title: String(localized: "Time Zone"), noResults: String(localized: "No results"))),
+        identifiers: .init(row: "settings-timezone", picker: .init(list: "timezone-list", rowPrefix: "timezone-row")),
+        locale: Locale(identifier: "ru"),   // default `.current`; drives localized zone names
+        tint: .accentColor
+    )
+} footer: {
+    // NOT part of the component: each app writes its own footnote.
+    Text("Calculations always use UTC. [Learn more](https://example.com/utc)")
+}
+```
+
+- `TimeZoneSettingRow(selection:copy:identifiers:locale:now:tint:)`: title, the zone's generic name (wraps) on the left,
+  `UTC±N` in the tint colour (never wraps) and a chevron on the right. Tapping pushes `TimeZonePickerView`.
+- `TimeZonePickerView(selection:copy:identifiers:locale:now:tint:)`: `.searchable` list sorted by the current,
+  DST-aware offset (ties by name). Columns: tabular `GMT±N`, zone name, ` — cities` in secondary colour, checkmark.
+  The selected row is scrolled into view on open; tapping a row sets `selection` and pops. Empty search shows
+  `copy.noResults`. Search is case- and diacritic-insensitive over the offset (`+3`, `gmt+3`, `-5`), name, cities and
+  hidden abbreviation aliases (`est`, `cet`; never displayed).
+- `TimeZoneDirectory(locale:now:catalog:nameResolver:)`: the tested core. `row(for:)`, `rows(including:matching:)`.
+  Both `locale` and `now` are injected; nothing reads the device locale, time zone or clock.
+- `TimeZoneOffsetFormatter.gmt(seconds:)` / `.utc(seconds:)`: `GMT+3`, `UTC+5:30`, `UTC-2:30`, `GMT+0`.
+- `TimeZoneCatalog.entries`: 30 curated zones (`UTC` is its own zone, no cities).
+
+Rules worth knowing:
+
+- Selection is an IANA identifier; the package stores nothing (no `UserDefaults`).
+- Zone names use `TimeZone.localizedName(for: .generic, locale:)`, so a ru/es app gets localized names. When Foundation
+  returns nil or a raw `GMT+03:00`-style string, the curated English name is used (identifier tail for zones outside the catalog).
+- A selection that is not in the catalog (e.g. `Asia/Novosibirsk`) still renders correctly (generic name + offset) and
+  appears as one extra row in the picker.
+- The settings row is a `NavigationLink`, so it must sit inside a `NavigationStack`; in a `Form`/`List` the system
+  draws the chevron.
+- UTC aliases (`UTC`, `GMT`, `Etc/UTC`, `Zulu`, ...) are always named "UTC" with no cities. A non-catalog selection
+  shows its identifier tail as its city (`Ho Chi Minh`, `Novosibirsk`), so it never looks like a duplicate catalog row.
 
 ## Development
 

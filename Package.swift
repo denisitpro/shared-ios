@@ -10,12 +10,15 @@ let package = Package(
     products: [
         .library(name: "RegionDetection", targets: ["RegionDetection"]),
         .library(name: "BuildInfo", targets: ["BuildInfo"]),
+        .library(name: "TimeZonePicker", targets: ["TimeZonePicker"]),
     ],
     targets: [
         .target(name: "RegionDetection"),
         .testTarget(name: "RegionDetectionTests", dependencies: ["RegionDetection"]),
         .target(name: "BuildInfo"),
         .testTarget(name: "BuildInfoTests", dependencies: ["BuildInfo"]),
+        .target(name: "TimeZonePicker"),
+        .testTarget(name: "TimeZonePickerTests", dependencies: ["TimeZonePicker"]),
     ],
     swiftLanguageModes: [.v6]
 )
