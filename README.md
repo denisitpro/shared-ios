@@ -177,11 +177,13 @@ it changed:
 git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 ```
 
-| Module | Tag prefix | Current version |
-|---|---|---|
-| `TimeZonePicker` | `timezone` | 0.3.0 |
-| `RegionDetection` | `region` | 0.2.0 |
-| `BuildInfo` | `buildinfo` | 0.2.0 |
+| Module | Tag prefix |
+|---|---|
+| `TimeZonePicker` | `timezone` |
+| `RegionDetection` | `region` |
+| `BuildInfo` | `buildinfo` |
+
+The current version of a module is its latest `<prefix>-*` tag (command above).
 
 ## Development
 
