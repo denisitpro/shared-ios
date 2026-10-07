@@ -162,8 +162,10 @@ Rules worth knowing:
   returns nil or a raw `GMT+03:00`-style string, the curated English name is used (identifier tail for zones outside the catalog).
 - A selection that is not in the catalog (e.g. `Asia/Novosibirsk`) still renders correctly (generic name + offset) and
   appears as one extra row in the picker.
-- The settings row is a button with `navigationDestination(isPresented:)` and draws its own chevron, so it must sit
-  inside a `NavigationStack`.
+- The settings row is a `NavigationLink`, so it must sit inside a `NavigationStack`; in a `Form`/`List` the system
+  draws the chevron.
+- UTC aliases (`UTC`, `GMT`, `Etc/UTC`, `Zulu`, ...) are always named "UTC" with no cities. A non-catalog selection
+  shows its identifier tail as its city (`Ho Chi Minh`, `Novosibirsk`), so it never looks like a duplicate catalog row.
 
 ## Development
 

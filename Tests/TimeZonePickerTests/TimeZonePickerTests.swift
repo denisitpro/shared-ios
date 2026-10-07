@@ -140,6 +140,18 @@ struct UnknownSelectionTests {
         #expect(rows.map(\.offsetSeconds) == rows.map(\.offsetSeconds).sorted())
     }
 
+    @Test func uncataloguedRowGetsIdentifierTailAsCity() {
+        let dir = TimeZoneDirectory(locale: en, now: winter)
+        #expect(dir.row(for: "Asia/Ho_Chi_Minh").cities == ["Ho Chi Minh"])
+        #expect(dir.row(for: "Asia/Novosibirsk").cities == ["Novosibirsk"])
+        #expect(dir.row(for: "Europe/Kiev").cities == ["Kiev"])
+        // Distinguishable from the catalog's Indochina row, which has the same offset and name.
+        let rows = dir.rows(including: "Asia/Ho_Chi_Minh")
+        let indochina = rows.filter { $0.offsetSeconds == 7 * 3600 && $0.name == rows.first { $0.identifier == "Asia/Bangkok" }!.name }
+        #expect(Set(indochina.map(\.citiesText)).count == indochina.count)
+        #expect(ids(dir.rows(including: "Asia/Ho_Chi_Minh", matching: "ho chi minh")).contains("Asia/Ho_Chi_Minh"))
+    }
+
     @Test func cataloguedSelectionAddsNoExtraRow() {
         #expect(directory().rows(including: "Europe/Berlin").count == TimeZoneCatalog.entries.count)
     }
@@ -173,6 +185,14 @@ struct LocalizedNameTests {
     @Test(arguments: ["GMT+03:00", "GMT-02:30", "GMT", "", "  "])
     func fallsBackToEnglishOnRawGMT(raw: String) {
         #expect(directory(resolver: { _, _ in raw }).row(for: "Europe/Moscow").name == "Moscow Time")
+    }
+
+    @Test(arguments: ["UTC", "GMT", "Etc/UTC", "Etc/GMT", "Etc/Universal", "Etc/Zulu", "Universal", "Zulu"])
+    func utcAliasesReadUTCWithRealFoundationNames(identifier: String) {
+        let row = TimeZoneDirectory(locale: en, now: winter).row(for: identifier)
+        #expect(row.name == "UTC")
+        #expect(row.cities.isEmpty)
+        #expect(row.gmtLabel == "GMT+0")
     }
 
     @Test func nonGMTNamesStartingWithGMTLettersAreKept() {

@@ -29,9 +29,10 @@ public struct TimeZoneRow: Sendable, Hashable, Identifiable {
 /// Display-name rule: use `TimeZone.localizedName(for: .generic, locale:)`; when it
 /// returns nil, or a raw `GMT+03:00`-style string, fall back to the curated English
 /// name (catalog zones) or to the identifier's last path component (other zones).
+/// UTC aliases (`UTC`, `GMT`, `Etc/UTC`, `Zulu`, ...) are always named "UTC".
 ///
 /// A selection whose identifier is not in the catalog (e.g. `Asia/Novosibirsk`) renders
-/// normally (localized generic name plus offset) and is listed as an extra row,
+/// normally (localized generic name plus offset, and its identifier tail as the city) and is listed as an extra row,
 /// sorted with the rest. An identifier Foundation cannot resolve at all is treated as offset 0.
 public struct TimeZoneDirectory: Sendable {
     public typealias NameResolver = @Sendable (_ zone: TimeZone, _ locale: Locale) -> String?
@@ -40,6 +41,14 @@ public struct TimeZoneDirectory: Sendable {
     public static let foundationNameResolver: NameResolver = { zone, locale in
         zone.localizedName(for: .generic, locale: locale)
     }
+
+    /// Zero-offset UTC aliases; always named "UTC" with no cities (Foundation says
+    /// "Coordinated Universal Time", "Greenwich Mean Time" or a raw "GMT+00:00").
+    static let utcAliases: Set<String> = [
+        "UTC", "GMT", "UCT", "Zulu", "Universal", "Greenwich", "GMT0",
+        "Etc/UTC", "Etc/GMT", "Etc/UCT", "Etc/Zulu", "Etc/Universal", "Etc/Greenwich",
+        "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0",
+    ]
 
     private let catalog: [TimeZoneEntry]
     private let locale: Locale
@@ -63,12 +72,16 @@ public struct TimeZoneDirectory: Sendable {
         let entry = catalog.first { $0.identifier == identifier }
         let zone = TimeZone(identifier: identifier)
         let offset = zone?.secondsFromGMT(for: now) ?? 0
+        let isUTC = Self.utcAliases.contains(identifier)
         let localized = zone.flatMap { nameResolver($0, locale) }.flatMap(Self.usableName)
-        let name = localized ?? entry?.englishName ?? Self.fallbackName(identifier)
+        let name = isUTC ? "UTC" : localized ?? entry?.englishName ?? Self.fallbackName(identifier)
+        // A zone outside the catalog gets its identifier tail as its only "city", so it
+        // is distinguishable from a catalog zone with the same generic name, and searchable.
+        let cities = entry?.cities ?? (isUTC ? [] : [Self.fallbackName(identifier)])
         var fields = [name]
+        fields.append(contentsOf: cities)
         if let entry {
             fields.append(entry.englishName)
-            fields.append(contentsOf: entry.cities)
             fields.append(contentsOf: entry.aliases)
         }
         fields.append(TimeZoneOffsetFormatter.gmt(seconds: offset))
@@ -76,7 +89,7 @@ public struct TimeZoneDirectory: Sendable {
         return TimeZoneRow(
             identifier: identifier,
             name: name,
-            cities: entry?.cities ?? [],
+            cities: cities,
             offsetSeconds: offset,
             isInCatalog: entry != nil,
             searchFields: fields.map(Self.fold)
