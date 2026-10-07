@@ -167,6 +167,22 @@ Rules worth knowing:
 - UTC aliases (`UTC`, `GMT`, `Etc/UTC`, `Zulu`, ...) are always named "UTC" with no cities. A non-catalog selection
   shows its identifier tail as its city (`Ho Chi Minh`, `Novosibirsk`), so it never looks like a duplicate catalog row.
 
+## Versioning
+
+Every release gets the package semver tag `X.Y.Z` (the only one SwiftPM resolves) plus a `<module>-X.Y.Z` tag
+for each module that changed in it, on the same commit. A module's latest tag is the last package version where
+it changed:
+
+```sh
+git tag -l 'buildinfo-*' --sort=-v:refname | head -1
+```
+
+| Module | Tag prefix | Current version |
+|---|---|---|
+| `TimeZonePicker` | `timezone` | 0.3.0 |
+| `RegionDetection` | `region` | 0.2.0 |
+| `BuildInfo` | `buildinfo` | 0.2.0 |
+
 ## Development
 
 ```sh
