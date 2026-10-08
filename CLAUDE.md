@@ -10,7 +10,7 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
 - **Stack**: Swift 6 language mode, strict concurrency. No third-party
   dependencies. iOS 26 + macOS 26 (macOS only so `swift test` runs on the Mac).
 - One `Package.swift`; one library product per module (`RegionDetection`,
-  `BuildInfo`, `TimeZonePicker`), each with its own Swift Testing test target (`import Testing`).
+  `BuildInfo`, `TimeZonePicker`, `L7Proxy`), each with its own Swift Testing test target (`import Testing`).
   A new module ships with tests.
 - Network and system access is injectable (closures/protocols); tests never
   touch the network.
@@ -21,7 +21,7 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
   (SwiftPM resolves only this; apps pin with `from:`) plus one `<module>-X.Y.Z`
   tag for each module that changed in that release, on the same commit. Module
   prefixes: `timezone` (TimeZonePicker), `region` (RegionDetection), `buildinfo`
-  (BuildInfo). A module's latest `<module>-*` tag is the last package version
+  (BuildInfo), `l7proxy` (L7Proxy). A module's latest `<module>-*` tag is the last package version
   where it changed. Tags are created only on the owner's explicit go for that
   release; never move or delete a tag.
 
