@@ -101,7 +101,7 @@ VersionFooter(info: info, copiedText: "Copied", accessibilityIdentifier: "more-v
 - `BuildInfo`: `appName`, `marketingVersion`, `buildNumber`, `gitRevision`, `init(appName:bundle:gitRevision:)`,
   `displayString`, pure `BuildInfo.format(appName:version:build:revision:)`.
 - `VersionFooter`: centered secondary caption; tap copies the line and shows `copiedText` for 1.5 s;
-  `onSecretTap` after `secretTapCount` taps (default 7).
+  `onSecretTap` after `secretTapCount` taps (default 7); optional `textColor` (default `.secondary`) for apps with their own palette.
 - `TapCounter`: the tap-counting logic, usable on its own.
 
 ### Git revision (pre-build script)
