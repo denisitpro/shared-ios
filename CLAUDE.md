@@ -21,7 +21,7 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
   (SwiftPM resolves only this; apps pin with `from:`) plus one `<module>-X.Y.Z`
   tag for each module that changed in that release, on the same commit. Module
   prefixes: `timezone` (TimeZonePicker), `region` (RegionDetection), `buildinfo`
-  (BuildInfo). A module's latest `<module>-*` tag is the last package version
+  (BuildInfo), `l7proxy` (L7Proxy). A module's latest `<module>-*` tag is the last package version
   where it changed. Tags are created only on the owner's explicit go for that
   release; never move or delete a tag.
 

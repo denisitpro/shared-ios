@@ -185,6 +185,7 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `TimeZonePicker` | `timezone` |
 | `RegionDetection` | `region` |
 | `BuildInfo` | `buildinfo` |
+| `L7Proxy` | `l7proxy` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
 
