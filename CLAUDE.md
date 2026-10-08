@@ -10,7 +10,7 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
 - **Stack**: Swift 6 language mode, strict concurrency. No third-party
   dependencies. iOS 26 + macOS 26 (macOS only so `swift test` runs on the Mac).
 - One `Package.swift`; one library product per module (`RegionDetection`,
-  `BuildInfo`, `TimeZonePicker`), each with its own Swift Testing test target (`import Testing`).
+  `BuildInfo`, `TimeZonePicker`, `L7Proxy`), each with its own Swift Testing test target (`import Testing`).
   A new module ships with tests.
 - Network and system access is injectable (closures/protocols); tests never
   touch the network.

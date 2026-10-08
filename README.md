@@ -9,6 +9,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `RegionDetection` | Public-IP country detector + "Auto-detected region" footer view |
 | `BuildInfo` | `Finsumo 1.8.0 (build 836) · 3c973eb-dirty` version string + tap-to-copy footer view |
 | `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
+| `L7Proxy` | Client for the header-routed L7 reverse proxy (`lux-l7`): request routing, scope, redirect delegate. No UI |
 
 ## Adopting in an xcodegen app
 
@@ -30,6 +31,8 @@ targets:
         product: BuildInfo
       - package: SharedIOS
         product: TimeZonePicker
+      - package: SharedIOS
+        product: L7Proxy
 ```
 
 Then `xcodegen generate`. Versions are git tags (`0.1.0`, `0.2.0`, ...); apps pin with `from:`.
@@ -192,3 +195,33 @@ swift build
 swift test
 xcodebuild -scheme RegionDetection -destination 'generic/platform=iOS Simulator' build   # iOS compile check
 ```
+
+## L7Proxy
+
+Routes HTTP requests through the `lux-l7` header-mode proxy (protocol: `lux-l7` `docs/reference/protocol.md`):
+the request goes to the proxy base with the same method, path, query and body, and the real upstream is named in
+`X-L7-Target-Host`, `X-L7-Target-Scheme` and `X-L7-Proxy-Token`. No UI; no network in tests.
+
+```swift
+import L7Proxy
+
+// The token comes from the app (never stored in this package).
+let proxy = L7Proxy(baseURL: L7Proxy.defaultBaseURL, token: appBuiltInToken)!   // nil = invalid base URL
+let routing = L7Routing(proxy: proxy, scope: .endpoints([customRPC]))           // or .allRequests
+
+let session = routing.makeSession()                       // redirects of proxied requests stay on the proxy
+let (data, _) = try await session.data(for: routing.apply(to: URLRequest(url: customRPC)))
+
+// Or per task: routing.redirectDelegate(for: routedRequest) -> URLSessionTaskDelegate? (nil for a direct request)
+```
+
+- `L7Proxy(baseURL:token:)`: failable. The base must be `https`, host-only (path empty or `/`, no query or fragment);
+  `baseURL` defaults to `L7Proxy.defaultBaseURL` (`https://lum-l7.sky-1.org`).
+  **Token rule:** `token` is kept only when the base host equals the default host; for any other (user-supplied) base it is
+  dropped, so the app's built-in token never reaches a third-party host. `route(_:)` rewrites the URL (path and query
+  byte-for-byte), sets the three `X-L7-*` headers (token only when non-empty) and `cachePolicy = .reloadIgnoringLocalCacheData`.
+- `L7Routing(proxy:scope:)`: `Scope.allRequests` (default) or `.endpoints(Set<URL>)` (exact original URL).
+  `routes(url:)`, `apply(to:)` (routes only in-scope requests), `redirectDelegate(for:)`, `makeSession(configuration:)`,
+  `shouldFailOverHTTP(statusCode:wasRouted:)` (proxied: any non-2xx fails over; direct: 5xx or 429).
+- `L7RedirectDelegate`: re-routes an upstream 3xx `Location` through the proxy and keeps the target/token headers on a
+  relative redirect; a redirect of a direct request passes through untouched, so it is safe as a session-wide delegate.
