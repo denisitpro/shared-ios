@@ -142,6 +142,22 @@ public enum RegionalHosts {
         statusCode == 429 || (500...599).contains(statusCode)
     }
 
+    /// Default error rule: only "this host cannot be reached" fails over (and
+    /// quarantines): timeout, refused connection, DNS failure, dropped or
+    /// insecure connection, garbage response. Everything else (no internet,
+    /// cancellation, non-URL errors) says nothing about the host, so it is
+    /// rethrown at once: an offline phone must not quarantine every host.
+    public static func shouldFailover(error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        switch code {
+        case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+             .networkConnectionLost, .secureConnectionFailed, .badServerResponse:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func deduplicated(_ urls: [URL]) -> [URL] {
         var seen = Set<String>()
         return urls.filter { seen.insert(hostKey($0)).inserted }
