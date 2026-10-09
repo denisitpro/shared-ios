@@ -7,8 +7,8 @@ import L7Proxy
 /// Answers requests from a per-host table; never touches the network.
 private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     enum Reply: Sendable { case status(Int), fail(URLError.Code) }
-    nonisolated(unsafe) static let table = Mutex<[String: Reply]>([:])
-    nonisolated(unsafe) static let seen = Mutex<[URLRequest]>([])
+    static let table = Mutex<[String: Reply]>([:])
+    static let seen = Mutex<[URLRequest]>([])
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
