@@ -38,6 +38,13 @@ output to a file (`> run.log 2>&1`) and watch progress; a run with no finished
 test for a few minutes is a hang — kill it and name the test. Never make a
 failing test green by loosening it; find out why it fails.
 
+## Changelog
+
+Every PR that changes the product adds ONE new file, `changelog.d/<issue-number>.md` (see
+`changelog.d/README.md`), in that same PR; never edit `CHANGELOG.md` directly and never wait for the tag. When
+the owner cuts a release, `make changelog VERSION=x.y.z` (`scripts/changelog-assemble.sh`) folds the pending
+fragments into `CHANGELOG.md` and deletes them. Same mechanism as finsumo (owner standard for all stacks).
+
 ## GitHub conventions
 
 - **Issues**: every nontrivial change starts from a GitHub issue
