@@ -45,7 +45,7 @@ public struct FailoverPolicy: Sendable {
 
     public init(
         response: @escaping @Sendable (any HostResponse) -> PathVerdict = { _ in .alive },
-        error: @escaping @Sendable (any Error) -> PathVerdict = FailoverPolicy.unreachable,
+        error: @escaping @Sendable (any Error) -> PathVerdict = { FailoverPolicy.unreachable($0) },
         attemptTimeout: TimeInterval = FailoverPolicy.defaultAttemptTimeout,
         lastAttemptTimeout: TimeInterval = FailoverPolicy.defaultLastAttemptTimeout,
         quarantine: TimeInterval = FailoverPolicy.defaultQuarantine
