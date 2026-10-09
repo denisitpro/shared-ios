@@ -11,6 +11,8 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
 | `L7Proxy` | Client for the header-routed L7 reverse proxy (`lux-l7`): request routing, scope, redirect delegate. No UI |
 
+| `RegionalEndpoints` | Region-based API host chain (regional / global / reserve) with failover and quarantine. Builds on `RegionDetection`. No UI, no hostnames |
+
 ## Adopting in an xcodegen app
 
 The repo is private: Xcode (and CI) need GitHub access to `denisitpro/shared-ios` over SSH.
@@ -33,6 +35,8 @@ targets:
         product: TimeZonePicker
       - package: SharedIOS
         product: L7Proxy
+      - package: SharedIOS
+        product: RegionalEndpoints
 ```
 
 Then `xcodegen generate`. Versions are git tags (`0.1.0`, `0.2.0`, ...); apps pin with `from:`.
@@ -186,6 +190,7 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `RegionDetection` | `region` |
 | `BuildInfo` | `buildinfo` |
 | `L7Proxy` | `l7proxy` |
+| `RegionalEndpoints` | `regional` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
 
@@ -226,3 +231,51 @@ let (data, _) = try await session.data(for: routing.apply(to: URLRequest(url: cu
   `shouldFailOverHTTP(statusCode:wasRouted:)` (proxied: any non-2xx fails over; direct: 5xx or 429).
 - `L7RedirectDelegate`: re-routes an upstream 3xx `Location` through the proxy and keeps the target/token headers on a
   relative redirect; a redirect of a direct request passes through untouched, so it is safe as a session-wide delegate.
+
+## RegionalEndpoints
+
+Region-based API routing shared by the apps: which hosts to try, in what order, and what to do when one fails.
+The package ships no hostnames; the app supplies them. Any host may be absent and simply drops out of the chain.
+
+```swift
+import RegionDetection
+import RegionalEndpoints
+
+let config = RegionalHostConfig(
+    regional: ["RU": URL(string: "https://api-ru.example.com")!],   // per ISO country code, optional
+    global: URL(string: "https://api.example.com")!,                // optional
+    reserve: URL(string: "https://api-reserve.example.com")!        // optional
+)
+
+// Pure chain: RU -> [regional, global, reserve]; any other / undetected region -> [global, reserve].
+let urls = RegionalHosts.chain(region: await detector.settledRegion(), config: config)
+
+// Resolver: reads the SETTLED region, the dev host mode and the dev overrides on every call.
+let resolver = RegionalEndpointResolver(
+    detector: detector,
+    config: config,
+    mode: { storedMode },            // RegionalHostMode: .auto / .regional / .global / .reserve (dev pin)
+    overrides: { storedOverrides }   // RegionalHostOverrides(hosts: [.global: devURL]) (dev section)
+)
+let response = try await resolver.send { base in
+    try await myHTTPGet(base.appendingPathComponent("v1/thing"))   // returns a RegionalEndpointResponse
+}
+await resolver.resetQuarantine()   // after a re-detect (VPN toggled) or a mode / override change
+```
+
+- `RegionalHostRole`: `.regional`, `.global`, `.reserve`.
+- `RegionalHostConfig(regional:global:reserve:)`: country codes are normalized to uppercase; `regionalHost(for:)`.
+- `RegionalHostMode`: `.auto` (default) or a role pinned first (the rest of the chain still follows as failover);
+  `pinnedRole`. A pinned role whose host does not exist (e.g. `.regional` outside a regional country) just drops out.
+- `RegionalHostOverrides(hosts:)`: per-role URL replacing the configured host; also adds a role the config lacks.
+- `RegionalHosts.chain(region:config:mode:overrides:)`, `orderedHosts`, `orderedRoles`, `host(for:...)`: pure and
+  tested; the chain is de-duplicated by lowercased host plus port. `hostKey(_:)`.
+- `RegionalHosts.shouldFailover(statusCode:)`: 403, 404, 429 and 5xx. 401 and other 4xx are the caller's answer.
+- `actor RegionalEndpointResolver(chain:quarantineDuration:now:onFailure:)` or `(detector:config:mode:overrides:...)`:
+  `send(_:)` walks the non-quarantined hosts in order; a transport error or failover status quarantines that host
+  for `quarantineDuration` (default 5 min) and moves on; when every host is quarantined the quarantines are cleared
+  and the chain restarts from its head. One request per host per call: if every host answered with a failover
+  status the last response is returned, if none answered the last transport error is thrown (an empty chain throws
+  `URLError(.cannotFindHost)`). `activeBaseURL` is the host that last answered; `isQuarantined(_:)`,
+  `resetQuarantine()`.
+- `RegionalEndpointResponse`: `statusCode`; `HTTPURLResponse` conforms, an app wraps its own response type.

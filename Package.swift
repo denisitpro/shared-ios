@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "BuildInfo", targets: ["BuildInfo"]),
         .library(name: "TimeZonePicker", targets: ["TimeZonePicker"]),
         .library(name: "L7Proxy", targets: ["L7Proxy"]),
+        .library(name: "RegionalEndpoints", targets: ["RegionalEndpoints"]),
     ],
     targets: [
         .target(name: "RegionDetection"),
@@ -22,6 +23,8 @@ let package = Package(
         .testTarget(name: "TimeZonePickerTests", dependencies: ["TimeZonePicker"]),
         .target(name: "L7Proxy"),
         .testTarget(name: "L7ProxyTests", dependencies: ["L7Proxy"]),
+        .target(name: "RegionalEndpoints", dependencies: ["RegionDetection"]),
+        .testTarget(name: "RegionalEndpointsTests", dependencies: ["RegionalEndpoints", "RegionDetection"]),
     ],
     swiftLanguageModes: [.v6]
 )
