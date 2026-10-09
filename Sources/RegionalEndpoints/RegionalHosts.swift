@@ -125,14 +125,21 @@ public enum RegionalHosts {
         return url.port.map { "\(host):\($0)" } ?? host
     }
 
-    /// "This host is the wrong place right now": deploy placeholders and WAF
-    /// answers (403/404), throttling (429) and server errors (5xx).
+    /// Rate-hub-compatible rule (the resolver default): "this host is the wrong
+    /// place right now" for deploy placeholders and WAF answers (403/404),
+    /// throttling (429) and server errors (5xx).
     public static func shouldFailover(statusCode: Int) -> Bool {
         switch statusCode {
         case 403, 404, 429: true
         case 500...599: true
         default: false
         }
+    }
+
+    /// Rule for an app API where 403 and 404 are legitimate business answers:
+    /// only throttling (429) and server errors (5xx) fail over.
+    public static func shouldFailoverOnServerError(statusCode: Int) -> Bool {
+        statusCode == 429 || (500...599).contains(statusCode)
     }
 
     private static func deduplicated(_ urls: [URL]) -> [URL] {

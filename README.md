@@ -255,7 +255,8 @@ let resolver = RegionalEndpointResolver(
     detector: detector,
     config: config,
     mode: { storedMode },            // RegionalHostMode: .auto / .regional / .global / .reserve (dev pin)
-    overrides: { storedOverrides }   // RegionalHostOverrides(hosts: [.global: devURL]) (dev section)
+    overrides: { storedOverrides },  // RegionalHostOverrides(hosts: [.global: devURL]) (dev section)
+    shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)   // app API; omit for rate-hub's 403/404 rule
 )
 let response = try await resolver.send { base in
     try await myHTTPGet(base.appendingPathComponent("v1/thing"))   // returns a RegionalEndpointResponse
@@ -270,7 +271,11 @@ await resolver.resetQuarantine()   // after a re-detect (VPN toggled) or a mode 
 - `RegionalHostOverrides(hosts:)`: per-role URL replacing the configured host; also adds a role the config lacks.
 - `RegionalHosts.chain(region:config:mode:overrides:)`, `orderedHosts`, `orderedRoles`, `host(for:...)`: pure and
   tested; the chain is de-duplicated by lowercased host plus port. `hostKey(_:)`.
-- `RegionalHosts.shouldFailover(statusCode:)`: 403, 404, 429 and 5xx. 401 and other 4xx are the caller's answer.
+- `RegionalHosts.shouldFailover(statusCode:)`: 403, 404, 429 and 5xx (rate-hub-compatible; the resolver default).
+  `RegionalHosts.shouldFailoverOnServerError(statusCode:)`: 429 and 5xx only. Use it for an app API where 403 / 404
+  are legitimate business answers (e.g. `not_subscribed`): failing over on them would hit every host and
+  quarantine a healthy one. Pass it as `shouldFailover:` to either resolver initializer; any `@Sendable (Int) -> Bool`
+  works. Statuses that do not fail over are returned to the caller.
 - `actor RegionalEndpointResolver(chain:quarantineDuration:now:onFailure:)` or `(detector:config:mode:overrides:...)`:
   `send(_:)` walks the non-quarantined hosts in order; a transport error or failover status quarantines that host
   for `quarantineDuration` (default 5 min) and moves on; when every host is quarantined the quarantines are cleared

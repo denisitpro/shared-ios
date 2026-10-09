@@ -11,7 +11,7 @@ extension HTTPURLResponse: RegionalEndpointResponse {}
 /// Walks the host chain, sticking to what works.
 ///
 /// 1. Try the non-quarantined hosts in chain order.
-/// 2. A transport error or a failover status (`RegionalHosts.shouldFailover`)
+/// 2. A transport error or a failover status (`shouldFailover`, default `RegionalHosts.shouldFailover`)
 ///    quarantines that host for `quarantineDuration` and moves on.
 /// 3. When every host is quarantined, the quarantines are cleared and the chain
 ///    restarts from its head, so a total outage never leaves the app pinned to
@@ -26,6 +26,7 @@ public actor RegionalEndpointResolver {
     private let chainProvider: @Sendable () async -> [URL]
     private let now: @Sendable () -> Date
     private let quarantineDuration: TimeInterval
+    private let shouldFailover: @Sendable (Int) -> Bool
     private let onFailure: @Sendable (URL, Error) -> Void
     private var quarantinedUntil: [String: Date] = [:]
     /// The host that last answered; `nil` after a total failure or a reset.
@@ -37,11 +38,13 @@ public actor RegionalEndpointResolver {
     public init(
         chain: @escaping @Sendable () async -> [URL],
         quarantineDuration: TimeInterval = RegionalEndpointResolver.defaultQuarantineDuration,
+        shouldFailover: @escaping @Sendable (Int) -> Bool = RegionalHosts.shouldFailover(statusCode:),
         now: @escaping @Sendable () -> Date = { Date() },
         onFailure: @escaping @Sendable (URL, Error) -> Void = { _, _ in }
     ) {
         self.chainProvider = chain
         self.quarantineDuration = quarantineDuration
+        self.shouldFailover = shouldFailover
         self.now = now
         self.onFailure = onFailure
     }
@@ -55,6 +58,7 @@ public actor RegionalEndpointResolver {
         mode: @escaping @Sendable () -> RegionalHostMode = { .auto },
         overrides: @escaping @Sendable () -> RegionalHostOverrides = { .init() },
         quarantineDuration: TimeInterval = RegionalEndpointResolver.defaultQuarantineDuration,
+        shouldFailover: @escaping @Sendable (Int) -> Bool = RegionalHosts.shouldFailover(statusCode:),
         now: @escaping @Sendable () -> Date = { Date() },
         onFailure: @escaping @Sendable (URL, Error) -> Void = { _, _ in }
     ) {
@@ -63,7 +67,7 @@ public actor RegionalEndpointResolver {
                 RegionalHosts.chain(region: await detector.settledRegion(), config: config,
                                     mode: mode(), overrides: overrides())
             },
-            quarantineDuration: quarantineDuration, now: now, onFailure: onFailure
+            quarantineDuration: quarantineDuration, shouldFailover: shouldFailover, now: now, onFailure: onFailure
         )
     }
 
@@ -81,7 +85,7 @@ public actor RegionalEndpointResolver {
         for base in candidates {
             do {
                 let response = try await attempt(base)
-                if RegionalHosts.shouldFailover(statusCode: response.statusCode) {
+                if shouldFailover(response.statusCode) {
                     noteFailure(base)
                     lastResponse = response
                     continue

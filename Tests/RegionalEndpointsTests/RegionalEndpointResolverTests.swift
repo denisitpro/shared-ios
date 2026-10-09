@@ -99,6 +99,52 @@ struct RegionalEndpointResolverTests {
         #expect(!(await resolver.isQuarantined(regionalURL)))
     }
 
+    // MARK: Injectable failover rule
+
+    @Test(arguments: [403, 404])
+    func serverErrorRuleReturnsBusinessAnswersWithoutFailover(_ code: Int) async throws {
+        let script = Script(["regional.example": .status(code), "global.example": .status(200)])
+        let resolver = RegionalEndpointResolver(chain: { chain3 },
+                                                shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:))
+        let response = try await resolver.send(script.attempt)
+        #expect(response.statusCode == code)
+        #expect(script.hosts == ["regional.example"])
+        #expect(!(await resolver.isQuarantined(regionalURL)))
+        #expect(await resolver.activeBaseURL == regionalURL)
+    }
+
+    @Test(arguments: [429, 500, 503])
+    func serverErrorRuleStillFailsOverOnThrottlingAndServerErrors(_ code: Int) async throws {
+        let script = Script(["regional.example": .status(code), "global.example": .status(200)])
+        let resolver = RegionalEndpointResolver(chain: { chain3 },
+                                                shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:))
+        #expect(try await resolver.send(script.attempt).host == "global.example")
+        #expect(await resolver.isQuarantined(regionalURL))
+    }
+
+    @Test func defaultRuleFailsOverOn403() async throws {
+        let script = Script(["regional.example": .status(403), "global.example": .status(200)])
+        let resolver = resolver(Clock())
+        #expect(try await resolver.send(script.attempt).host == "global.example")
+    }
+
+    @Test func customRuleIsUsedByTheDetectorInitializer() async throws {
+        let detector = RegionDetector(fetch: { _ in throw URLError(.notConnectedToInternet) },
+                                      store: FixedStore(region: region("RU")))
+        let script = Script(["regional.example": .status(404)])
+        let resolver = RegionalEndpointResolver(detector: detector, config: fullConfig,
+                                                shouldFailover: { _ in false })
+        #expect(try await resolver.send(script.attempt).statusCode == 404)
+        #expect(script.hosts == ["regional.example"])
+    }
+
+    @Test func ruleStatuses() {
+        for code in [429, 500, 599] { #expect(RegionalHosts.shouldFailoverOnServerError(statusCode: code), "\(code)") }
+        for code in [200, 301, 400, 401, 403, 404, 600] {
+            #expect(!RegionalHosts.shouldFailoverOnServerError(statusCode: code), "\(code)")
+        }
+    }
+
     // MARK: Quarantine
 
     @Test func quarantinedHostIsSkippedOnTheNextCall() async throws {
