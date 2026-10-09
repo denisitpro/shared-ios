@@ -3,10 +3,12 @@ import Foundation
 /// Header-routed L7 reverse proxy: same method/path/query/body, the upstream is named via `X-L7-*` headers.
 ///
 /// Protocol reference: `lux-l7` `docs/reference/protocol.md` (header mode).
-public struct L7Proxy: Sendable, Equatable {
+public struct L7Proxy: Sendable, Hashable {
     public static let targetHostHeader = "X-L7-Target-Host"
     public static let targetSchemeHeader = "X-L7-Target-Scheme"
     public static let tokenHeader = "X-L7-Proxy-Token"
+    /// Marker on every proxy-generated error response (`X-L7-Proxy: 1`); upstream responses never carry it.
+    public static let originHeader = "X-L7-Proxy"
 
     /// Single canonical default proxy base (scheme + host only).
     public static let defaultBaseURL = URL(string: "https://lum-l7.sky-1.org")!
@@ -71,4 +73,13 @@ public struct L7Proxy: Sendable, Equatable {
         }
         return routed
     }
+}
+
+extension L7Proxy: CustomStringConvertible, CustomDebugStringConvertible {
+    /// The base URL; the token is redacted so a proxy can be logged safely.
+    public var description: String {
+        "L7Proxy(\(baseURL.absoluteString), token: \(token == nil ? "none" : "<redacted>"))"
+    }
+
+    public var debugDescription: String { description }
 }

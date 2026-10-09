@@ -11,7 +11,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
 | `L7Proxy` | Client for the header-routed L7 reverse proxy (`lux-l7`): request routing, scope, redirect delegate. No UI |
 
-| `RegionalEndpoints` | Region-based API host chain (regional / global / reserve) with failover and quarantine. Builds on `RegionDetection`. No UI, no hostnames |
+| `RegionalEndpoints` | Generic path selector (API hosts, proxy servers) with built-in region detection and an app-defined `FailoverPolicy`, plus the regional / global / reserve host chain. Builds on `RegionDetection` and `L7Proxy`. No UI, no hostnames |
 
 ## Adopting in an xcodegen app
 
@@ -227,15 +227,18 @@ let (data, _) = try await session.data(for: routing.apply(to: URLRequest(url: cu
   dropped, so the app's built-in token never reaches a third-party host. `route(_:)` rewrites the URL (path and query
   byte-for-byte), sets the three `X-L7-*` headers (token only when non-empty) and `cachePolicy = .reloadIgnoringLocalCacheData`.
 - `L7Routing(proxy:scope:)`: `Scope.allRequests` (default) or `.endpoints(Set<URL>)` (exact original URL).
-  `routes(url:)`, `apply(to:)` (routes only in-scope requests), `redirectDelegate(for:)`, `makeSession(configuration:)`,
-  `shouldFailOverHTTP(statusCode:wasRouted:)` (proxied: any non-2xx fails over; direct: 5xx or 429).
+  `routes(url:)`, `apply(to:)` (routes only in-scope requests), `redirectDelegate(for:)`, `makeSession(configuration:)`.
+- `L7Proxy.originHeader` (`X-L7-Proxy`, set by the proxy on its own error responses); `L7Proxy` is `Hashable` and
+  `description` redacts the token. Failover among several proxies: `RegionalEndpoints` (`ProxySelector`).
 - `L7RedirectDelegate`: re-routes an upstream 3xx `Location` through the proxy and keeps the target/token headers on a
   relative redirect; a redirect of a direct request passes through untouched, so it is safe as a session-wide delegate.
 
 ## RegionalEndpoints
 
-Region-based API routing shared by the apps: which hosts to try, in what order, and what to do when one fails.
-The package ships no hostnames; the app supplies them. Any host may be absent and simply drops out of the chain.
+One reusable path selector for any use: API hosts, live proxy servers, mirrors. It answers two questions: "is this
+path alive" and "which path to use". All paths lead to one backend with one database, so there is no retry,
+idempotency or business logic inside. **The app defines everything else** in a `FailoverPolicy`: which errors and
+statuses mean "path dead", the timeouts and the quarantine. The package ships no hostnames and no status lists.
 
 ```swift
 import RegionDetection
@@ -247,71 +250,101 @@ let config = RegionalHostConfig(
     reserve: URL(string: "https://api-reserve.example.com")!        // optional
 )
 
-// Pure chain: RU -> [regional, global, reserve]; any other / undetected region -> [global, reserve].
-let urls = RegionalHosts.chain(region: await detector.settledRegion(), config: config)
-
-// Resolver: reads the SETTLED region, the dev host mode and the dev overrides on every call.
-let resolver = RegionalEndpointResolver(
-    detector: detector,
-    config: config,
-    mode: { storedMode },            // RegionalHostMode: .auto / .regional / .global / .reserve (dev pin)
-    overrides: { storedOverrides },  // RegionalHostOverrides(hosts: [.global: devURL]) (dev section)
-    shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)   // app API; omit for rate-hub's 403/404 rule
+// The app's own rules (here: throttling and server errors mean "this host is down"; 403/404 are business answers).
+let policy = FailoverPolicy(
+    response: { ($0.statusCode == 429 || (500...599).contains($0.statusCode)) ? .dead : .alive },
+    attemptTimeout: 3, lastAttemptTimeout: 10, quarantine: 300
 )
-let response = try await resolver.send { base, timeout in
-    // returns a RegionalEndpointResponse; the timeout MUST be applied to the request
+
+// Region detection built in: candidates follow the SETTLED region (waits at most `regionWait`, default 1 s).
+let selector = HostSelector<URL>(
+    policy: policy,
+    probe: { base, timeout in await myHealthCheck(base, timeout: timeout) },   // optional: .alive / .dead
+    detector: detector,
+    regionWait: 1,                                                             // nil = wait for the settled region
+    candidates: { region in RegionalHosts.chain(region: region, config: config, mode: storedMode, overrides: storedOverrides) }
+)
+let response = try await selector.send { base, timeout in
+    // returns a HostResponse (HTTPURLResponse conforms); the timeout MUST be applied to the request
     try await myHTTPGet(base.appendingPathComponent("v1/thing"), timeout: timeout)
 }
-Task { await resolver.warmUp { base, timeout in await myHealthCheck(base, timeout: timeout) } }   // at launch
-await resolver.resetQuarantine()   // after a re-detect (VPN toggled) or a mode / override change
+Task { await selector.probeAll() }   // at launch: quarantines dead hosts before the first request
+await selector.reset()               // after a re-detect (VPN toggled) or a mode / override change
 ```
+
+- `HostSelector<Host: Hashable & Sendable>` (actor). Two initializers: `(policy:probe:candidates:now:onFailure:)` with
+  `candidates: () async -> [Host]` (any use, no region), and `(policy:probe:detector:regionWait:candidates:sleep:now:onFailure:)`
+  with `candidates: (DetectedRegion?) -> [Host]`. Candidates are read on every call, so a changed mode, override or
+  region applies to the next one. The quarantine key is `Host` itself (for `URL` the full URL; give `URL` hosts a
+  host-only form, as `RegionalHosts` chains already are).
+- `send(_:)`: walks the non-quarantined candidates in order and asks the policy about each attempt. When every
+  candidate is quarantined the quarantines are cleared and the full list is used once. One request per path per
+  call. All dead: the last response is returned (the caller still honours its `Retry-After`), else the last error is
+  thrown (no candidates: `URLError(.cannotFindHost)`). Task cancellation is rethrown and never changes state.
+- Per-attempt timeout: the attempt MUST apply the timeout it is given (`URLRequest.timeoutInterval`); the selector
+  does not cancel it. `attemptTimeout` (default 3 s) for a path with a fallback after it, `lastAttemptTimeout`
+  (default 10 s) for the last candidate.
+- `FailoverPolicy(response:error:attemptTimeout:lastAttemptTimeout:quarantine:)`: `response` and `error` return a
+  `PathVerdict`. `.alive`: make the path active, lift its quarantine, return the result (a thrown error with this
+  verdict is rethrown). `.dead`: quarantine it for `quarantine` (default 5 min) and try the next. `.inconclusive`:
+  return the result or rethrow the error to the caller, no state change. Defaults: every response `.alive`, every
+  error `FailoverPolicy.unreachable`.
+- `FailoverPolicy.unreachable(_:)`: `.dead` for host-unreachable `URLError`s (`.timedOut`, `.cannotConnectToHost`,
+  `.cannotFindHost`, `.dnsLookupFailed`, `.networkConnectionLost`, `.secureConnectionFailed`, `.badServerResponse`);
+  `.inconclusive` for everything else (`.notConnectedToInternet`, `.cancelled`, `CancellationError`, non-URL errors),
+  so an offline phone does not poison the list.
+- `HostResponse`: `statusCode` and `value(forHTTPHeaderField:)` (default `nil`); `HTTPURLResponse` conforms with its
+  real header lookup, an app wraps its own response type.
+- `active` (the path that last answered `.alive`), `pick()` (first non-quarantined candidate; all quarantined: the
+  head of the list, nothing cleared), `report(_:_:)` (apply a verdict the app observed outside `send`),
+  `probeAll()` (configured probe on every candidate in parallel with `attemptTimeout`; no-op without a probe; never
+  blocks `send`), `reset()`, `isQuarantined(_:)`.
+- `reset()` bumps an epoch: verdicts from `send` / `probeAll` calls started before the reset are ignored, so a stale
+  attempt cannot re-quarantine a path after the app declared the old verdicts void.
+
+Live proxy servers:
+
+```swift
+let selector = ProxySelector(                       // typealias for HostSelector<L7Proxy>
+    policy: .l7Proxy,
+    probe: ProxySelector.healthzProbe(session: session),   // GET /healthz on the proxy, 2xx = alive
+    candidates: { [proxyA, proxyB] }
+)
+```
+
+- `FailoverPolicy.l7Proxy` is the only preset (proxy semantics belong to `L7Proxy`): a transport error is judged by
+  `unreachable`; a proxy-generated answer (`X-L7-Proxy: 1`) with 429 / 502 / 504 is `.dead`, with 401 / 403 / 407
+  `.inconclusive`; everything else (an upstream's own errors carry no marker) is `.alive`.
+- `L7Proxy` is `Hashable` and its `description` redacts the token.
+
+Host chain (pure, tested, unchanged):
 
 - `RegionalHostRole`: `.regional`, `.global`, `.reserve`.
 - `RegionalHostConfig(regional:global:reserve:)`: country codes are normalized to uppercase; `regionalHost(for:)`.
 - `RegionalHostMode`: `.auto` (default) or a role pinned first (the rest of the chain still follows as failover);
   `pinnedRole`. A pinned role whose host does not exist (e.g. `.regional` outside a regional country) just drops out.
 - `RegionalHostOverrides(hosts:)`: per-role URL replacing the configured host; also adds a role the config lacks.
-- `RegionalHosts.chain(region:config:mode:overrides:)`, `orderedHosts`, `orderedRoles`, `host(for:...)`: pure and
-  tested; the chain is de-duplicated by lowercased host plus port. `hostKey(_:)`.
-- `RegionalHosts.shouldFailover(statusCode:)`: 403, 404, 429 and 5xx (rate-hub-compatible; the resolver default).
-  `RegionalHosts.shouldFailoverOnServerError(statusCode:)`: 429 and 5xx only. Use it for an app API where 403 / 404
-  are legitimate business answers (e.g. `not_subscribed`): failing over on them would hit every host and
-  quarantine a healthy one. Pass it as `shouldFailover:` to either resolver initializer; any `@Sendable (Int) -> Bool`
-  works. Statuses that do not fail over are returned to the caller.
-- `actor RegionalEndpointResolver(chain:quarantineDuration:failoverAttemptTimeout:finalAttemptTimeout:shouldFailover:shouldFailoverOnError:now:onFailure:)`
-  or `(detector:config:mode:overrides:regionWait:...)`: `send(_:)` walks the non-quarantined hosts in order; a
-  host-unreachable error or failover status quarantines that host for `quarantineDuration` (default 5 min) and moves
-  on; when every host is quarantined the quarantines are cleared and the chain restarts from its head. One request
-  per host per call: if every host answered with a failover status the last response is returned, if none answered
-  the last transport error is thrown (an empty chain throws `URLError(.cannotFindHost)`). `activeBaseURL` is the
-  host that last answered; `isQuarantined(_:)`, `resetQuarantine()`.
-- Per-attempt timeout: `send { base, timeout in ... }` hands the attempt the timeout it MUST apply
-  (`URLRequest.timeoutInterval`; the resolver does not cancel the attempt itself). A host that still has a fallback
-  after it gets `failoverAttemptTimeout` (default 3 s), the last candidate gets `finalAttemptTimeout` (default 10 s).
-  The one-argument `send { base in ... }` stays and applies no timeout of its own.
-- Error classification: `shouldFailoverOnError` (default `RegionalHosts.shouldFailover(error:)`) fails over and
-  quarantines only on host-unreachable `URLError`s (`.timedOut`, `.cannotConnectToHost`, `.cannotFindHost`,
-  `.dnsLookupFailed`, `.networkConnectionLost`, `.secureConnectionFailed`, `.badServerResponse`). Anything else
-  (`.notConnectedToInternet`, `.cancelled`, `CancellationError`, non-URL errors) is rethrown immediately: nothing
-  is quarantined and no further host is tried, so an offline phone does not poison the chain.
-- `warmUp(check:)`: probes every chain host in parallel (`check(url, failoverTimeout) -> Bool`, e.g. a GET `/health`)
-  and quarantines the ones that fail; a host that answers has its quarantine lifted. It does not block `send`; the
-  app decides whether to await it (`Task { await resolver.warmUp { ... } }` at launch).
-- `regionWait` (detector initializer, default 1 s): how long a request waits for the region probes (each up to 5 s).
-  When they are not done in time the chain is built from the last stored region (`RegionStore`), or from no region
-  (global first) when none is stored, and the next request looks again.
+- `RegionalHosts.chain(region:config:mode:overrides:)`, `orderedHosts`, `orderedRoles`, `host(for:...)`: RU ->
+  `[regional, global, reserve]`; any other or undetected region -> `[global, reserve]`; de-duplicated by lowercased
+  host plus port. `hostKey(_:)`.
 
-Latency budget (default timeouts, chain regional / global / reserve):
+Latency budget (default timeouts, list regional / global / reserve):
 
 | Situation | Extra wait before the live host answers |
 |---|---|
-| First request after launch, regional host dead | one failover timeout per dead host before the live one (3 s for one, 6 s for two) |
-| Same, after `warmUp` finished or after the first request (quarantine, 5 min) | none |
+| First request after launch, regional host dead | one `attemptTimeout` per dead host before the live one (3 s for one, 6 s for two) |
+| Same, after `probeAll` finished or after the first request (quarantine, 5 min) | none |
 | Region probes still running | at most `regionWait` (1 s) |
 | Phone offline | none: the error is rethrown at once, nothing is quarantined |
-| Last candidate dead | `finalAttemptTimeout` (10 s), then the error |
+| Last candidate dead | `lastAttemptTimeout` (10 s), then the error |
 
-For an app API use `shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)` with the default
-timeouts, apply the timeout given to the attempt, and call `warmUp` at launch.
+Migrating from `RegionalEndpointResolver` (removed in this breaking release): `RegionalHosts.shouldFailover*` and
+`L7Routing.shouldFailOverHTTP` are gone too; the status lists live in each app's `FailoverPolicy`.
 
-- `RegionalEndpointResponse`: `statusCode`; `HTTPURLResponse` conforms, an app wraps its own response type.
+| Before | After |
+|---|---|
+| `RegionalEndpointResolver(detector:config:mode:overrides:regionWait:...)` | `HostSelector<URL>(policy:detector:regionWait:candidates:)` with `candidates` calling `RegionalHosts.chain` |
+| `shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)` | `FailoverPolicy(response: { 429 or 5xx ? .dead : .alive })` |
+| `failoverAttemptTimeout` / `finalAttemptTimeout` / `quarantineDuration` | `attemptTimeout` / `lastAttemptTimeout` / `quarantine` on the policy |
+| `RegionalEndpointResponse` | `HostResponse` |
+| `activeBaseURL`, `resetQuarantine()`, `warmUp(check:)` | `active`, `reset()`, `probeAll()` (probe passed at init, returns `PathVerdict`) |

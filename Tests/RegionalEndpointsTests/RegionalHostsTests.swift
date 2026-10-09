@@ -106,15 +106,4 @@ struct RegionalHostsTests {
         #expect(RegionalHostMode.auto.pinnedRole == nil)
         #expect(RegionalHostMode.reserve.pinnedRole == .reserve)
     }
-
-    // MARK: Failover status rule
-
-    @Test func failoverStatuses() {
-        for code in [403, 404, 429, 500, 502, 503, 599] {
-            #expect(RegionalHosts.shouldFailover(statusCode: code), "\(code)")
-        }
-        for code in [200, 204, 301, 400, 401, 402, 405, 422, 600] {
-            #expect(!RegionalHosts.shouldFailover(statusCode: code), "\(code)")
-        }
-    }
 }
