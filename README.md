@@ -258,9 +258,11 @@ let resolver = RegionalEndpointResolver(
     overrides: { storedOverrides },  // RegionalHostOverrides(hosts: [.global: devURL]) (dev section)
     shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)   // app API; omit for rate-hub's 403/404 rule
 )
-let response = try await resolver.send { base in
-    try await myHTTPGet(base.appendingPathComponent("v1/thing"))   // returns a RegionalEndpointResponse
+let response = try await resolver.send { base, timeout in
+    // returns a RegionalEndpointResponse; the timeout MUST be applied to the request
+    try await myHTTPGet(base.appendingPathComponent("v1/thing"), timeout: timeout)
 }
+Task { await resolver.warmUp { base, timeout in await myHealthCheck(base, timeout: timeout) } }   // at launch
 await resolver.resetQuarantine()   // after a re-detect (VPN toggled) or a mode / override change
 ```
 
@@ -276,11 +278,40 @@ await resolver.resetQuarantine()   // after a re-detect (VPN toggled) or a mode 
   are legitimate business answers (e.g. `not_subscribed`): failing over on them would hit every host and
   quarantine a healthy one. Pass it as `shouldFailover:` to either resolver initializer; any `@Sendable (Int) -> Bool`
   works. Statuses that do not fail over are returned to the caller.
-- `actor RegionalEndpointResolver(chain:quarantineDuration:now:onFailure:)` or `(detector:config:mode:overrides:...)`:
-  `send(_:)` walks the non-quarantined hosts in order; a transport error or failover status quarantines that host
-  for `quarantineDuration` (default 5 min) and moves on; when every host is quarantined the quarantines are cleared
-  and the chain restarts from its head. One request per host per call: if every host answered with a failover
-  status the last response is returned, if none answered the last transport error is thrown (an empty chain throws
-  `URLError(.cannotFindHost)`). `activeBaseURL` is the host that last answered; `isQuarantined(_:)`,
-  `resetQuarantine()`.
+- `actor RegionalEndpointResolver(chain:quarantineDuration:failoverAttemptTimeout:finalAttemptTimeout:shouldFailover:shouldFailoverOnError:now:onFailure:)`
+  or `(detector:config:mode:overrides:regionWait:...)`: `send(_:)` walks the non-quarantined hosts in order; a
+  host-unreachable error or failover status quarantines that host for `quarantineDuration` (default 5 min) and moves
+  on; when every host is quarantined the quarantines are cleared and the chain restarts from its head. One request
+  per host per call: if every host answered with a failover status the last response is returned, if none answered
+  the last transport error is thrown (an empty chain throws `URLError(.cannotFindHost)`). `activeBaseURL` is the
+  host that last answered; `isQuarantined(_:)`, `resetQuarantine()`.
+- Per-attempt timeout: `send { base, timeout in ... }` hands the attempt the timeout it MUST apply
+  (`URLRequest.timeoutInterval`; the resolver does not cancel the attempt itself). A host that still has a fallback
+  after it gets `failoverAttemptTimeout` (default 3 s), the last candidate gets `finalAttemptTimeout` (default 10 s).
+  The one-argument `send { base in ... }` stays and applies no timeout of its own.
+- Error classification: `shouldFailoverOnError` (default `RegionalHosts.shouldFailover(error:)`) fails over and
+  quarantines only on host-unreachable `URLError`s (`.timedOut`, `.cannotConnectToHost`, `.cannotFindHost`,
+  `.dnsLookupFailed`, `.networkConnectionLost`, `.secureConnectionFailed`, `.badServerResponse`). Anything else
+  (`.notConnectedToInternet`, `.cancelled`, `CancellationError`, non-URL errors) is rethrown immediately: nothing
+  is quarantined and no further host is tried, so an offline phone does not poison the chain.
+- `warmUp(check:)`: probes every chain host in parallel (`check(url, failoverTimeout) -> Bool`, e.g. a GET `/health`)
+  and quarantines the ones that fail; a host that answers has its quarantine lifted. It does not block `send`; the
+  app decides whether to await it (`Task { await resolver.warmUp { ... } }` at launch).
+- `regionWait` (detector initializer, default 1 s): how long a request waits for the region probes (each up to 5 s).
+  When they are not done in time the chain is built from the last stored region (`RegionStore`), or from no region
+  (global first) when none is stored, and the next request looks again.
+
+Latency budget (default timeouts, chain regional / global / reserve):
+
+| Situation | Extra wait before the live host answers |
+|---|---|
+| First request after launch, regional host dead | one failover timeout per dead host before the live one (3 s for one, 6 s for two) |
+| Same, after `warmUp` finished or after the first request (quarantine, 5 min) | none |
+| Region probes still running | at most `regionWait` (1 s) |
+| Phone offline | none: the error is rethrown at once, nothing is quarantined |
+| Last candidate dead | `finalAttemptTimeout` (10 s), then the error |
+
+For an app API use `shouldFailover: RegionalHosts.shouldFailoverOnServerError(statusCode:)` with the default
+timeouts, apply the timeout given to the attempt, and call `warmUp` at launch.
+
 - `RegionalEndpointResponse`: `statusCode`; `HTTPURLResponse` conforms, an app wraps its own response type.
