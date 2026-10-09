@@ -125,39 +125,6 @@ public enum RegionalHosts {
         return url.port.map { "\(host):\($0)" } ?? host
     }
 
-    /// Rate-hub-compatible rule (the resolver default): "this host is the wrong
-    /// place right now" for deploy placeholders and WAF answers (403/404),
-    /// throttling (429) and server errors (5xx).
-    public static func shouldFailover(statusCode: Int) -> Bool {
-        switch statusCode {
-        case 403, 404, 429: true
-        case 500...599: true
-        default: false
-        }
-    }
-
-    /// Rule for an app API where 403 and 404 are legitimate business answers:
-    /// only throttling (429) and server errors (5xx) fail over.
-    public static func shouldFailoverOnServerError(statusCode: Int) -> Bool {
-        statusCode == 429 || (500...599).contains(statusCode)
-    }
-
-    /// Default error rule: only "this host cannot be reached" fails over (and
-    /// quarantines): timeout, refused connection, DNS failure, dropped or
-    /// insecure connection, garbage response. Everything else (no internet,
-    /// cancellation, non-URL errors) says nothing about the host, so it is
-    /// rethrown at once: an offline phone must not quarantine every host.
-    public static func shouldFailover(error: Error) -> Bool {
-        guard let code = (error as? URLError)?.code else { return false }
-        switch code {
-        case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
-             .networkConnectionLost, .secureConnectionFailed, .badServerResponse:
-            return true
-        default:
-            return false
-        }
-    }
-
     private static func deduplicated(_ urls: [URL]) -> [URL] {
         var seen = Set<String>()
         return urls.filter { seen.insert(hostKey($0)).inserted }

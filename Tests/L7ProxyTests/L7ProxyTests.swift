@@ -186,13 +186,4 @@ struct L7ProxyTests {
         let session = L7Routing(proxy: try proxy("https://proxy.example.net")).makeSession(configuration: .ephemeral)
         #expect(session.delegate is L7RedirectDelegate)
     }
-
-    // MARK: Failover helper
-
-    @Test func failoverRule() {
-        #expect(L7Routing.shouldFailOverHTTP(statusCode: 403, wasRouted: true))
-        #expect(!L7Routing.shouldFailOverHTTP(statusCode: 403, wasRouted: false))
-        #expect(L7Routing.shouldFailOverHTTP(statusCode: 503, wasRouted: false))
-        #expect(L7Routing.shouldFailOverHTTP(statusCode: 429, wasRouted: false))
-    }
 }

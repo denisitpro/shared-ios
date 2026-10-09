@@ -43,10 +43,4 @@ public struct L7Routing: Sendable, Equatable {
     public func makeSession(configuration: URLSessionConfiguration = .default) -> URLSession {
         URLSession(configuration: configuration, delegate: L7RedirectDelegate(proxy: proxy), delegateQueue: nil)
     }
-
-    /// Whether an HTTP status should trigger endpoint failover (proxied: any non-2xx).
-    public static func shouldFailOverHTTP(statusCode: Int, wasRouted: Bool) -> Bool {
-        if wasRouted { return true }
-        return statusCode >= 500 || statusCode == 429
-    }
 }
