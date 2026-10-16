@@ -455,6 +455,13 @@ policy `.fallBackToDefaultLocation` (the fix direction of #575; `.fail` would ke
 | `humanPath(for:)`, `isInside(_:of:)` | `BackupFolderDisplay.path(for:appContainer:appFolderName:)`, `.isInside(_:of:)` |
 | `BackupFolder.Destination`, `DestinationKind` | `Destination`, `Destination.Kind` |
 
+Display labels: `Destination.displayPath` is built from `BackupFolderConfiguration.labels` (`DisplayLabels(localRoot:iCloudRoot:unknownRoot:separator:)`),
+and `BackupFolderDisplay.path(for:...labels:)` takes the same. The English defaults (`On My iPhone`, `iCloud Drive`,
+`…`, ` › `) reproduce finsumo's current strings exactly. Each app passes its own localized labels (pass-sumo on macOS
+passes its "On This Mac" wording instead of `On My iPhone`); the module contains no other user-visible copy except
+`UnavailableReason.message` and `BackupFolderError.errorDescription`, which are English fallbacks: apps map the
+`UnavailableReason` cases to their own localized text.
+
 Behaviour changes: an unreachable picked folder is no longer a silent daily failure: it falls back, and it shows
 in `status()` and `lastFailure()` (show them in Backup settings); a write failure into a picked folder follows the
 policy instead of always going to the local folder; the "Last backup" row moves from three keys

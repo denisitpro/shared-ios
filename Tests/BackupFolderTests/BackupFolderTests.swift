@@ -492,6 +492,43 @@ struct DisplayPathTests {
         #expect(path("/a/b/c/d/e/f") == "… › c › d › e › f")
     }
 
+    @Test func customLabelsReplaceEveryUserVisibleWord() async throws {
+        let labels = DisplayLabels(localRoot: "Na iPhone", iCloudRoot: "iCloud Disk", unknownRoot: "~", separator: " / ")
+        #expect(BackupFolderDisplay.path(
+            for: URL(fileURLWithPath: "/x/Mobile Documents/com~apple~CloudDocs/backup"), labels: labels) == "iCloud Disk / backup")
+        #expect(BackupFolderDisplay.path(for: URL(fileURLWithPath: "/a/b"), labels: labels) == "~ / a / b")
+
+        let sandbox = try Sandbox()
+        let cloud = try Sandbox()
+        let cloudRoot = cloud.root
+        let config = BackupFolderConfiguration(
+            defaultLocations: [.iCloud, .appDocuments], defaultSubpath: ["backup", "app"], appFolderName: "App",
+            unavailableFolderPolicy: .fail, overrideRoot: nil, appContainerRoots: [], labels: labels
+        )
+        let icloud = BackupFolderStore(
+            configuration: config, persistence: MemoryPersistence(), bookmarking: FakeBookmarking(),
+            ubiquityLookup: { cloudRoot }, documentsDirectory: sandbox.root
+        )
+        guard case .ready(let c) = await icloud.status() else { Issue.record("expected ready"); return }
+        #expect(c.displayPath == "iCloud Disk / backup / app")
+        let local = BackupFolderStore(
+            configuration: config, persistence: MemoryPersistence(), bookmarking: FakeBookmarking(),
+            ubiquityLookup: { nil }, documentsDirectory: sandbox.root
+        )
+        guard case .ready(let l) = await local.status() else { Issue.record("expected ready"); return }
+        #expect(l.displayPath == "Na iPhone / App / backup / app")
+
+        var override = config
+        override.overrideRoot = sandbox.root.appendingPathComponent("redirect")
+        let redirected = BackupFolderStore(configuration: override, persistence: MemoryPersistence(), bookmarking: FakeBookmarking())
+        guard case .ready(let o) = await redirected.status() else { Issue.record("expected ready"); return }
+        #expect(o.displayPath == "Na iPhone / App / redirect")
+    }
+
+    @Test func defaultLabelsReproduceFinsumoStrings() {
+        #expect(DisplayLabels.english == DisplayLabels(localRoot: "On My iPhone", iCloudRoot: "iCloud Drive", unknownRoot: "…", separator: " › "))
+    }
+
     @Test func insideComparesWholeComponents() {
         #expect(BackupFolderDisplay.isInside(URL(fileURLWithPath: "/a/b/c"), of: URL(fileURLWithPath: "/a/b")))
         #expect(!BackupFolderDisplay.isInside(URL(fileURLWithPath: "/a/bc"), of: URL(fileURLWithPath: "/a/b")))

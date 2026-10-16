@@ -44,6 +44,8 @@ public struct BackupFolderConfiguration: Sendable {
     /// Roots whose contents die with the app. A picked folder inside one is reported with
     /// `Destination.isInsideApp`. Default: the home directory on iOS, none on macOS.
     public var appContainerRoots: [URL]
+    /// The words in `Destination.displayPath`; pass the app's localized strings.
+    public var labels: DisplayLabels
 
     public init(
         keyPrefix: String = "",
@@ -53,8 +55,10 @@ public struct BackupFolderConfiguration: Sendable {
         appFolderName: String = BackupFolderConfiguration.bundleAppName(),
         unavailableFolderPolicy: UnavailableFolderPolicy,
         overrideRoot: URL? = nil,
-        appContainerRoots: [URL] = BackupFolderConfiguration.defaultAppContainerRoots()
+        appContainerRoots: [URL] = BackupFolderConfiguration.defaultAppContainerRoots(),
+        labels: DisplayLabels = .english
     ) {
+        self.labels = labels
         self.keyPrefix = keyPrefix
         self.defaultLocations = defaultLocations
         self.defaultSubpath = defaultSubpath
@@ -92,7 +96,7 @@ public struct Destination: Sendable, Equatable {
     public var root: URL
     public var kind: Kind
     /// Human path of the ROOT as Files shows it, e.g. `iCloud Drive › backup › finsumo`.
-    /// English labels; an app that localizes composes its own from `kind` and `root`.
+    /// Words come from `BackupFolderConfiguration.labels` (English by default).
     public var displayPath: String
     /// `kind == .custom` and the folder lies under `appContainerRoots`: it is deleted with the app.
     public var isInsideApp: Bool

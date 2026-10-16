@@ -310,7 +310,7 @@ public final class BackupFolderStore: Sendable {
     // MARK: Candidates
 
     private func overrideCandidate(_ url: URL) -> Candidate {
-        Candidate(root: url, kind: .local, displayPath: "On My iPhone › \(configuration.appFolderName) › \(url.lastPathComponent)")
+        Candidate(root: url, kind: .local, displayPath: [configuration.labels.localRoot, configuration.appFolderName, url.lastPathComponent].joined(separator: configuration.labels.separator))
     }
 
     private func defaultCandidates() async -> [Candidate] {
@@ -319,19 +319,20 @@ public final class BackupFolderStore: Sendable {
 
     private func defaultCandidates(ubiquity ubiquityRoot: URL?) -> [Candidate] {
         let sub = configuration.defaultSubpath
-        let joined = sub.isEmpty ? "" : " › " + sub.joined(separator: " › ")
+        let sep = configuration.labels.separator
+        let joined = sub.isEmpty ? "" : sep + sub.joined(separator: sep)
         func appended(_ base: URL) -> URL { sub.reduce(base) { $0.appendingPathComponent($1, isDirectory: true) } }
         var result: [Candidate] = []
         for location in configuration.defaultLocations {
             switch location {
             case .iCloud:
                 if let ubiquityRoot {
-                    result.append(Candidate(root: appended(ubiquityRoot), kind: .iCloud, displayPath: "iCloud Drive" + joined))
+                    result.append(Candidate(root: appended(ubiquityRoot), kind: .iCloud, displayPath: configuration.labels.iCloudRoot + joined))
                 }
             case .appDocuments:
                 result.append(Candidate(
                     root: appended(documentsDirectory), kind: .local,
-                    displayPath: "On My iPhone › \(configuration.appFolderName)" + joined
+                    displayPath: configuration.labels.localRoot + sep + configuration.appFolderName + joined
                 ))
             }
         }
@@ -372,7 +373,8 @@ public final class BackupFolderStore: Sendable {
         return .resolved(Candidate(
             root: root, kind: .custom,
             displayPath: BackupFolderDisplay.path(
-                for: root, appContainer: configuration.appContainerRoots.first, appFolderName: configuration.appFolderName
+                for: root, appContainer: configuration.appContainerRoots.first, appFolderName: configuration.appFolderName,
+                labels: configuration.labels
             ),
             isInsideApp: configuration.appContainerRoots.contains { BackupFolderDisplay.isInside(picked, of: $0) },
             endAccess: end
