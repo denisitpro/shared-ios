@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "L7Proxy", targets: ["L7Proxy"]),
         .library(name: "RegionalEndpoints", targets: ["RegionalEndpoints"]),
         .library(name: "BackupFolder", targets: ["BackupFolder"]),
+        .library(name: "AppLock", targets: ["AppLock"]),
     ],
     targets: [
         .target(name: "RegionDetection"),
@@ -28,6 +29,8 @@ let package = Package(
         .testTarget(name: "RegionalEndpointsTests", dependencies: ["RegionalEndpoints", "RegionDetection", "L7Proxy"]),
         .target(name: "BackupFolder"),
         .testTarget(name: "BackupFolderTests", dependencies: ["BackupFolder"]),
+        .target(name: "AppLock"),
+        .testTarget(name: "AppLockTests", dependencies: ["AppLock"]),
     ],
     swiftLanguageModes: [.v6]
 )

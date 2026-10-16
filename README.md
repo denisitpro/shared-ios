@@ -10,9 +10,9 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `BuildInfo` | `Finsumo 1.8.0 (build 836) · 3c973eb-dirty` version string + tap-to-copy footer view |
 | `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
 | `L7Proxy` | Client for the header-routed L7 reverse proxy (`lux-l7`): request routing, scope, redirect delegate. No UI |
-
 | `RegionalEndpoints` | Generic path selector (API hosts, proxy servers) with built-in region detection and an app-defined `FailoverPolicy`, plus the regional / global / reserve host chain. Builds on `RegionDetection` and `L7Proxy`. No UI, no hostnames |
 | `BackupFolder` | Backup destination: default location (app Documents / iCloud container) or a user-picked folder via security-scoped bookmark, atomic write, list, prune by retention, destination health with an explicit policy for a folder that stopped resolving. No UI |
+| `AppLock` | PIN + Face ID / Touch ID app lock: Keychain PIN hash and wrong-PIN throttle, biometric unlock with PIN fallback, device-passcode recovery, re-lock grace period, privacy cover, `@Observable` lock state, styled PIN pad and a root modifier whose window covers sheets |
 
 ## Adopting in an xcodegen app
 
@@ -40,6 +40,8 @@ targets:
         product: RegionalEndpoints
       - package: SharedIOS
         product: BackupFolder
+      - package: SharedIOS
+        product: AppLock
 ```
 
 Then `xcodegen generate`. Versions are git tags (`0.1.0`, `0.2.0`, ...); apps pin with `from:`.
@@ -195,6 +197,7 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `L7Proxy` | `l7proxy` |
 | `RegionalEndpoints` | `regional` |
 | `BackupFolder` | `backupfolder` |
+| `AppLock` | `applock` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
 
@@ -504,3 +507,128 @@ picker). Configuration: `keyPrefix: ""` (`backupFolderBookmark` unchanged), `def
 Gap: the module API is `async` (the iCloud lookup is async), while `VaultBackupPolicy.root` / `scoped` are
 synchronous closures: pass-sumo either makes those async or keeps a thin sync layer over its own use of
 `SecurityScopedBookmarking` for now. Behaviour change: `.withoutUI` is now also passed when resolving on macOS.
+
+## AppLock
+
+PIN + Face ID / Touch ID app lock, unified from finsumo's and sigma-tracker's implementations. A 4-digit PIN always
+unlocks; biometry is an optional shortcut; the device passcode is the recovery path. Nothing leaves the device. The
+package ships the logic, a styled `PINPadView` and the root `.appLock` modifier; each app keeps its own lock-screen
+composition (which `step` shows what), Settings section and sheets, built from these (the two apps' screens differ too
+much in layout and copy for one shared screen, while the pad itself is the same widget with different styling).
+
+```swift
+import AppLock
+
+let lock = AppLockController(
+    configuration: AppLockConfiguration(
+        keys: .init(enabled: "appLockEnabled", biometryEnabled: "appLockBiometryEnabled", gracePeriod: "appLockGracePeriod"),
+        reasons: .init(unlock: { String(localized: "Unlock MyApp") },
+                       enableBiometry: { String(localized: "Turn on Face ID for MyApp") },
+                       recovery: { String(localized: "Reset your MyApp PIN") }),
+        defaultGracePeriod: 300,                 // seconds in the background before a re-lock
+        throttle: .escalating,                   // or .capped, or PINThrottlePolicy(freeFailures:delays:)
+        launchOffer: nil,                        // or .init(answeredKey:hasUserData:)
+        legacyThrottle: nil                      // or .init(failedAttemptsKey:pausedUntilKey:), a one-time import
+    ),
+    store: KeychainAppLockStore(service: "com.example.myapp.applock"),   // the app's existing service name
+    authenticator: LocalAuthenticator(fallbackTitle: { String(localized: "Enter PIN") })
+)
+
+// Root view: forwards scenePhase, runs the automatic prompt, covers content AND presented sheets.
+RootView()
+    .appLock(lock) {
+        MyLockScreen(controller: lock)            // switch over lock.step; paints its own opaque background
+            .environment(\.locale, appLocale)     // the window layer has no parent environment
+    }
+```
+
+Lock screen per `step`:
+
+| `step` | Show | Calls |
+|---|---|---|
+| `.unlocked` while `isCovering` | privacy cover (app-switcher snapshot) | none |
+| `.biometric` | lock state or the PIN pad | automatic (`.appLock` runs `runAutomaticPrompt()`); `submitPIN` also works |
+| `.pin` | `PINPadView` with `biometry`, `pinPauseRemaining`, `feedback` | `submitPIN(_:)`, `attemptBiometrics()`, `forgotPIN()` |
+| `.recovery` | "Confirm it's you"; a retry button when `recoveryFailed` | automatic device-owner check; `retryRecovery()` |
+| `.newPIN` | `PINPadView`, title by `newPINStep` (create / confirm) | `submitNewPIN(_:)` |
+| `.setupOffer` | PIN setup + biometry switch + "Not now" | `completeSetup(pin:useBiometry:)`, `skipSetupOffer()` |
+
+API:
+
+- `@MainActor @Observable AppLockController(configuration:store:authenticator:defaults:uptime:now:)`.
+  State: `isEnabled`, `isBiometryEnabled`, `gracePeriod`, `step`, `isLocked`, `isCovering`, `isPrivacyCovered`,
+  `isAuthenticating`, `isSceneActive`, `shouldAutoPrompt`, `recoveryFailed`, `feedback`
+  (`.incorrect(attemptsBeforePause:)`, `.mismatch`, `.saveFailed`, `.keychainUnavailable`), `newPINStep`, `biometry`
+  (usable now), `availableBiometry` (device), `canRecoverWithDeviceOwner`, `pinPauseRemaining()`.
+  Lifecycle: `sceneChanged(_:)` with `AppLockScenePhase(scenePhase)`; `.appLock` calls it, so do not call it as well.
+  Unlock: `runAutomaticPrompt()`, `attemptBiometrics()`, `submitPIN(_:) -> PINCheck?`, `forgotPIN() -> Bool`,
+  `retryRecovery()`, `submitNewPIN(_:) -> PINSetupFlow.Outcome?`.
+  Settings: `enableLock(pin:)` (lock off only), `completeSetup(pin:useBiometry:)`, `skipSetupOffer()`,
+  `authorize(pin:) -> PINAuthorization` (`.authorized(AppLockProof)` / `.denied(PINCheck)`),
+  `authorizeWithBiometrics() -> AppLockProof?`, `changePIN(to:proof:)`, `disableLock(proof:)`,
+  `enableBiometry() -> Bool` (needs one successful biometric check), `disableBiometry()`, `setGracePeriod(_:)`.
+- `PINCheck`: `.accepted`, `.wrong(attemptsBeforePause:)`, `.paused(remaining:)`, `.unavailable` (the Keychain could
+  not answer; not counted), `.notSet` (no usable PIN; starts recovery, never unlocks).
+- `AppLockProof`: issued by `authorize` / `authorizeWithBiometrics`, accepted only by the same controller for
+  `AppLockController.proofLifetime` (120 s). `changePIN` / `disableLock` throw `AppLockError.proofRequired` without one.
+- `AppLockStoring` (`loadPIN`, `savePIN`, `deletePIN`, `loadThrottle`, `saveThrottle`);
+  `KeychainAppLockStore(service:pinAccount:throttleAccount:client:)` (`KeychainClient.live` by default, injectable for
+  tests); `InMemoryAppLockStore(pin:)` for tests, previews and UI-test launches.
+- `BiometricAuthenticating` (`@MainActor`): `availableBiometry()`, `authenticateWithBiometrics(reason:)`,
+  `canAuthenticateDeviceOwner()`, `authenticateDeviceOwner(reason:)`. `LocalAuthenticator(fallbackTitle:)` creates a new
+  `LAContext` per call. `BiometryKind`: `.faceID`, `.touchID`, `.opticID`, `systemImage`.
+- `AppLockPIN.length` (4), `AppLockPIN.isValid(_:)`; `PINSetupFlow` (create -> confirm, `submit(_:)`); `PINRecord`
+  (`init?(data:)`, `data`, `matches(_:)`, `needsUpgrade`); `PINHasher.makeRecord(pin:)`.
+- `PINThrottlePolicy(freeFailures:delays:)`: `.escalating` 30 s, 1 min, 5 min, 15 min, then 1 h; `.capped` 30 s,
+  1 min, then 5 min. Four wrong PINs are free, the 5th starts the first pause. `PINThrottleState` (Codable, in the
+  Keychain). `MonotonicClock.uptime()`.
+- `AppLockGracePeriod`: `immediately`, 1, 5, 10, 15 min, 1 h; raw value = seconds, the persisted Int.
+- `PINPadView(title:subtitle:message:pauseRemaining:pauseMessage:biometry:onBiometry:forgotPIN:onForgotPIN:style:identifiers:labels:onComplete:)`:
+  every text is a `Text` built at the app's call site, so the app's string extraction sees it; `Style` (header icon,
+  fonts, colours, key size / border / spacing, `submitDelay`), `Identifiers` (title, dots, message, `keyPrefix` ->
+  `"<prefix>-<digit>"`, biometry, delete, forgotPIN), `Labels` (VoiceOver). `AppLockCountdown.minutesSeconds(_:)`
+  -> `m:ss`, rounded up.
+- `View.appLock(_:coversPresentedViews:lockScreen:)`: an in-hierarchy overlay (covers from the first frame) plus, on
+  iOS, a window at `.alert + 1` that also covers sheets and full-screen covers (the keyboard is dismissed first). This
+  rules out a sheet staying above the lock (finsumo #578) by construction; deferring a quick-add sheet while locked
+  (finsumo #569) remains the app's choice.
+
+Rules (each the stronger of the two former implementations):
+
+- **Storage.** Only a salted PBKDF2-HMAC-SHA256 hash (100,000 iterations), as finsumo's 49-byte record
+  `[0x01][salt 16][hash 32]`, in a Keychain item with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never
+  synchronizable. Writes update in place, so a failed write keeps the old PIN. sigma-tracker's salted SHA-256 JSON
+  record is still read and is rewritten as PBKDF2 after the first successful PIN unlock.
+- **Throttle** in the Keychain next to the PIN, measured on monotonic uptime: a relaunch, deleted preferences or a
+  changed system date neither reset nor skip a pause; a reboot can make the owner wait one pause again. A correct PIN,
+  a biometric success or a device-passcode recovery resets it. Settings' current-PIN checks count too. A refused
+  throttle write keeps counting in memory.
+- **Never locked out, never silently unlocked.** Lock on without a usable PIN (backup restored onto a new device, the
+  item gone or unreadable) -> `.recovery`: device-owner check, then a new PIN; a device with no owner authentication
+  goes straight to the new PIN. A Keychain that cannot answer right now is not "no PIN", and entries are not counted.
+  Lock off with a PIN item left over (Keychain items outlive an app deletion) -> the item is deleted at launch.
+- **Biometry** never dead-ends (any failure or cancel -> PIN pad), prompts only while `.active`, and can be switched
+  off while the PIN stays; turning it on needs one successful check. Unset = on.
+- **Re-lock** after `.background` for at least `gracePeriod` (inclusive; 0 = always), on uptime, so moving the date
+  back cannot skip it. `.inactive` alone never re-locks; the first background stamp wins; a return while already
+  locked keeps the current step. Privacy cover while not `.active`, lock on only. A disabled lock never locks or covers.
+- **Weakening the lock needs a proof**: changing the PIN and turning the lock off require the current PIN or biometrics
+  within the last 120 s.
+
+### Migration (each app adopts it in its own repo)
+
+Stored PINs keep working in both apps with no step for the user: pass the app's existing Keychain service and
+preference keys. Nobody is locked out, and no lock is silently lost on update.
+
+| | finsumo | sigma-tracker |
+|---|---|---|
+| Keychain | `KeychainAppLockStore(service: "com.sumoapps.finsumo.applock")` (`pin`; adds a `throttle` item) | `KeychainAppLockStore(service: "app.sigma9.SigmaTracker.applock")` (`pin`, `throttle`) |
+| Stored PIN | same record format, used as is | salted SHA-256 JSON read, rewritten as PBKDF2 on the first PIN unlock (an older build reading it back sees an unreadable record: its lock stays on and "Forgot PIN?" resets it) |
+| Throttle | `UserDefaults` -> Keychain: `legacyThrottle: .init(failedAttemptsKey: "appLockFailedPINAttempts", pausedUntilKey: "appLockPINPausedUntil")` imports it once (a running pause is capped at its delay); `throttle: .capped` keeps the 5-minute ceiling | same Keychain item and fields, keeps counting; `throttle: .escalating` (default) |
+| Keys | `enabled: "appLockEnabled"` (keep reading it, write it only through the controller); new `biometryEnabled` / `gracePeriod` keys | `app.sigma9.SigmaTracker.appLockEnabled`, `.appLockBiometryEnabled`, `.appLockGracePeriod` (Int seconds, same), offer `.appLockOfferAnswered` |
+| Grace period | `defaultGracePeriod: 600` (was `Period.foregroundResetThreshold` on the wall clock; now uptime, so the period snap-back and the lock no longer share a clock) | `defaultGracePeriod: 300`; Settings picker over `AppLockGracePeriod` (titles stay in the app; leave out `.tenMinutes` to keep the old list) |
+| Launch offer | none | `launchOffer: .init(answeredKey: …, hasUserData: { AppLockDataProbe.hasUserData(in: …) })`; the SwiftData probe stays in the app |
+| Replaced code | `Core/AppLock.swift` (`BiometricAuthenticating`, `BiometryKind`, `DeviceBiometricAuthenticator`, `AppLockController`); `Core/AppLockPIN.swift` (all of it); `Design/PINPadView.swift` -> package `PINPadView` with a finsumo `Style` (Theme colours, `keySize: 76`, `keyBorder: Theme.border`, header `lock.fill`, `submitDelay: .milliseconds(150)`) and `pin-*` identifiers; `RootView`'s ZStack overlay and `handleScenePhaseChange` -> `.appLock(lock) { AppLockOverlay(...) }` | `Core/AppLock/AppLockController.swift` (keep `shared` and the Debug seams as a factory), `AppLockStore.swift`, `PINPolicy.swift`, `BiometricAuthenticator.swift` (keep the Debug `NoBiometryAuthenticator`), `AppLockGracePeriod.swift`; `Features/AppLock/PINPadView.swift` -> package `PINPadView` with a sigma `Style` and `applock-key` / `applock-biometry` / `applock-forgot` identifiers; `AppLockHostModifier` + `AppLockWindow` -> `.appLock` |
+| Stays in the app | `AppLockOverlay` (now a switch over `step`), `AppLockPINSheet` (on `PINSetupFlow`, `authorize`, `changePIN(to:proof:)`), the Settings toggle, `-uiTestAppLock` (store `PINHasher.makeRecord(pin: "1234").data` through the package store), the #569 quick-add deferral | `AppLockScreen`, `PINOfferView`, `PINSetupView` (on `PINSetupFlow`), `AppLockSettingsSection`, `AppLockDataProbe`, localized error texts for `AppLockError` |
+| Renames | `phase` -> `step` (`.enterPIN` -> `.pin`, `.createPIN` -> `.recovery` then `.newPIN`), `authFailed` -> `recoveryFailed`, `retry()` -> `retryRecovery()`, `pinFeedback` -> `feedback`, `verifyCurrentPIN` / `verifyWithBiometrics` -> `authorize(pin:)` / `authorizeWithBiometrics()`, `disableLock()` -> `disableLock(proof:)` | `screen` -> `step` (`.setupPIN` -> `.setupOffer`), `unlock(pin:)` -> `submitPIN(_:)`, `verify(pin:)` -> `authorize(pin:)`, `PINResult.throttled(until:)` -> `PINCheck.paused(remaining:)`, `lockedUntil` -> `pinPauseRemaining()`, `completeRecovery(newPIN:)` -> `submitNewPIN(_:)` twice, `setBiometry(false)` -> `disableBiometry()`, `skipSetup()` -> `skipSetupOffer()`, `AppLockStoreError` -> `AppLockError` |
+| Behaviour changes | Settings' current-PIN check counts toward the throttle; turning the lock off needs the PIN or biometrics; the lock covers open sheets; an optional "Forgot PIN?" (device passcode) and biometry switch become available (biometry stays on with no UI for it); clock changes cannot skip a pause or a re-lock | lock on + PIN missing -> device-owner check and a new PIN (was: lock silently off, offer again); PIN vanishing mid-session -> recovery (was: accepted); unreadable record -> recovery prompt (was: "Keychain unavailable" until "Forgot PIN?"); biometric success resets the wrong-PIN count; PBKDF2 instead of SHA-256; re-lock on uptime; a biometric proof can stand in for the current PIN in Settings (only while biometry is on) |
