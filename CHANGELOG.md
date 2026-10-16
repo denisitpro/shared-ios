@@ -6,6 +6,16 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.9.0 — 2026-10-16
+
+- #23 — `scripts/generate-git-revision.sh` no longer marks a build `-dirty` when the only change is `Localizable.xcstrings`, which Xcode.app rewrites whenever it indexes a project.
+
+- #25 — `BackupFolder` module: user-chosen backup folder (security-scoped bookmark) or default location (app Documents / iCloud container), atomic write into a subfolder, list, prune by retention, destination status and a required explicit policy for a folder that stopped resolving (finsumo#575). Replaces the copies in finsumo, sigma-tracker and pass-sumo.
+
+- #26 — New `AppLock` product: PIN + Face ID / Touch ID app lock unified from finsumo and sigma-tracker. PBKDF2 PIN hash and wrong-PIN throttle in a `WhenUnlockedThisDeviceOnly` Keychain item (both apps' stored PINs keep working; sigma-tracker's SHA-256 record is upgraded on the next PIN unlock), biometric unlock with PIN fallback, device-passcode recovery, re-lock grace period and throttle on the monotonic clock, privacy cover, proof-gated PIN change and disable, a styled `PINPadView`, and an `.appLock` root modifier whose window also covers sheets.
+
+- #29 — New `RateHub` product: one client for the rate-hub service, unified from finsumo's and sigma-tracker's own copies. `POST /v1/rates` and `POST /v1/rates/daily` (fiat and crypto) over an injectable transport, strict `Decimal` parsing (a zero, negative or NaN price is "no rate"; `83.64182091` round-trips exactly), API-key header injection from an app-supplied provider, `Retry-After` / 429 / 503 surfaced to the caller with exponential back-off, per-item `pending` retries, batching (100 assets, 1000 daily pairs) and host choice through `RegionalEndpoints`' `HostSelector`. `FailoverPolicy.rateHub()` reproduces finsumo's resolver exactly (403/404/429/5xx dead, 300 s quarantine, flat 6 s), so finsumo#545 is subsumed. No hostname, key or uid table in the package; catalogue, contract lookup and search stay in sigma-tracker.
+
 ## 0.8.0 — 2026-10-09
 
 - #19 — `RegionalEndpoints`: generic `HostSelector` with app-defined failover policy (PR #20).
