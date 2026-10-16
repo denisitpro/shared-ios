@@ -13,6 +13,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `RegionalEndpoints` | Generic path selector (API hosts, proxy servers) with built-in region detection and an app-defined `FailoverPolicy`, plus the regional / global / reserve host chain. Builds on `RegionDetection` and `L7Proxy`. No UI, no hostnames |
 | `BackupFolder` | Backup destination: default location (app Documents / iCloud container) or a user-picked folder via security-scoped bookmark, atomic write, list, prune by retention, destination health with an explicit policy for a folder that stopped resolving. No UI |
 | `AppLock` | PIN + Face ID / Touch ID app lock: Keychain PIN hash and wrong-PIN throttle, biometric unlock with PIN fallback, device-passcode recovery, re-lock grace period, privacy cover, `@Observable` lock state, styled PIN pad and a root modifier whose window covers sheets |
+| `RateHub` | Client for the owner's rate-hub service: `POST /v1/rates` and `/v1/rates/daily` (fiat and crypto) over an injectable transport, strict `Decimal` parsing (a zero / negative / NaN price is "no rate"), API-key header injection, `Retry-After` handling, host choice through `RegionalEndpoints`' `HostSelector` with a finsumo-parity `FailoverPolicy` preset. No UI, no hostnames, no key |
 
 ## Adopting in an xcodegen app
 
@@ -632,3 +633,94 @@ preference keys. Nobody is locked out, and no lock is silently lost on update.
 | Stays in the app | `AppLockOverlay` (now a switch over `step`), `AppLockPINSheet` (on `PINSetupFlow`, `authorize`, `changePIN(to:proof:)`), the Settings toggle, `-uiTestAppLock` (store `PINHasher.makeRecord(pin: "1234").data` through the package store), the #569 quick-add deferral | `AppLockScreen`, `PINOfferView`, `PINSetupView` (on `PINSetupFlow`), `AppLockSettingsSection`, `AppLockDataProbe`, localized error texts for `AppLockError` |
 | Renames | `phase` -> `step` (`.enterPIN` -> `.pin`, `.createPIN` -> `.recovery` then `.newPIN`), `authFailed` -> `recoveryFailed`, `retry()` -> `retryRecovery()`, `pinFeedback` -> `feedback`, `verifyCurrentPIN` / `verifyWithBiometrics` -> `authorize(pin:)` / `authorizeWithBiometrics()`, `disableLock()` -> `disableLock(proof:)` | `screen` -> `step` (`.setupPIN` -> `.setupOffer`), `unlock(pin:)` -> `submitPIN(_:)`, `verify(pin:)` -> `authorize(pin:)`, `PINResult.throttled(until:)` -> `PINCheck.paused(remaining:)`, `lockedUntil` -> `pinPauseRemaining()`, `completeRecovery(newPIN:)` -> `submitNewPIN(_:)` twice, `setBiometry(false)` -> `disableBiometry()`, `skipSetup()` -> `skipSetupOffer()`, `AppLockStoreError` -> `AppLockError` |
 | Behaviour changes | Settings' current-PIN check counts toward the throttle; turning the lock off needs the PIN or biometrics; the lock covers open sheets; an optional "Forgot PIN?" (device passcode) and biometry switch become available (biometry stays on with no UI for it); clock changes cannot skip a pause or a re-lock | lock on + PIN missing -> device-owner check and a new PIN (was: lock silently off, offer again); PIN vanishing mid-session -> recovery (was: accepted); unreadable record -> recovery prompt (was: "Keychain unavailable" until "Forgot PIN?"); biometric success resets the wrong-PIN count; PBKDF2 instead of SHA-256; re-lock on uptime; a biometric proof can stand in for the current PIN in Settings (only while biometry is on) |
+
+## RateHub
+
+Client for the owner's rate-hub service, unified from finsumo's `Core/RateHub*.swift` and sigma-tracker's
+`Core/Prices/RateHub/*`: current rates (`POST /v1/rates`) and daily history for fiat and crypto
+(`POST /v1/rates/daily`) over an injectable transport. Host choice and failover are `RegionalEndpoints`' `HostSelector<URL>`
+with an app-supplied `FailoverPolicy`; the module depends only on `RegionalEndpoints` (and so on `RegionDetection` /
+`L7Proxy`). No UI, no third-party dependencies. The package ships **no hostname, no API key and no uid table**: hosts
+come from the app (or `RegionalHosts`), the key value is supplied at runtime, and which assets to ask for is the
+app's business. sigma-tracker's rate-hub calls are hand-written `URLRequest`s (no generated OpenAPI client), so there is
+nothing generated to replace.
+
+```swift
+import RateHub
+import RegionalEndpoints
+
+let selector = HostSelector<URL>(
+    policy: .rateHub(),                          // finsumo's behaviour, see below
+    detector: detector, regionWait: nil,         // wait for the settled region
+    candidates: { region in RegionalHosts.chain(region: region, config: hostConfig, mode: mode, overrides: overrides) }
+)
+let client = RateHubClient(
+    selector: selector,
+    transport: URLSessionRateHubTransport(session: appSession),   // own delegate / trust policy, or a test stub
+    auth: .apiKey { RateHubKeyStore.current() },                  // the app's runtime key, read per request
+    onEvent: { log($0) }                                          // optional logging hook
+)
+
+let quotes = await client.quotes(uids: [200000001], assetClass: .crypto)   // rates + pending + failure
+let price: Decimal? = quotes.rates[200000001]?.usablePrice()
+let days = await client.dailyRates(uids: [200000001], days: ["2025-01-15"], assetClass: .crypto,
+                                   finality: finality)                      // outcomes + failure
+```
+
+### API
+
+| Type | Role |
+|---|---|
+| `RateHubClient(selector:transport:auth:retry:sleep:jitter:onEvent:)` | `quotes(uids:vs:include:source:assetClass:) -> RateHubQuoteResult`, `dailyRates(uids:days:quote:assetClass:finality:) -> RateHubDailyResult`; the low-level `post(path:body:)` (body built per host) and `get(path:)` return a `RateHubReply` (`response` + the `host` that answered), no retries |
+| `RateHubTransport` / `RateHubHTTPRequest` / `RateHubHTTPResponse` | the injectable seam; the response is a `HostResponse` (`statusCode`, case-insensitive headers, `retryAfter`). `URLSessionRateHubTransport(session:)` is the only shipped one |
+| `RateHubAuth` | `.apiKey { key }` adds `X-API-Key` (blank key: no header, rate-hub answers 401); `RateHubAuth(headers:)` for another scheme; `.none` |
+| `FailoverPolicy.rateHub(attemptTimeout:lastAttemptTimeout:quarantine:strictErrors:)` | the preset reproducing finsumo (table below) |
+| `RateHubRate`, `RateHubRatesResponse`, `RateHubRatesRequest` | one item / response / body of `/v1/rates`: `usablePrice(quote:)`, `asOfInstant`, `fetchedAtInstant`, `contradicts(_:)`, optional `change` / `market` / `sparkline` / `sourceCode` / `sources` |
+| `RateHubDailyItem`, `RateHubDailyResponse`, `RateHubDailyRequest` | `/v1/rates/daily`; `outcome(quote:assetClass:)` is `.rate(Decimal)`, `.noRate` (`out_of_range` / `unsupported`, final), `.retryLater(seconds:)` (`pending`) or `nil` (unknown status, `stale`, bad price, other asset class) |
+| `RateHubStatus` | `ok`, `stale`, `pending`, `unsupported`, `outOfRange`, `unknown(String)` (never a decode failure) |
+| `RateHubDailyFinality` | app-owned memory set of final `(uid, day)` pairs; pass none for fiat ("after today UTC" is final only until that day arrives) |
+| `RateHubFailure` | `.http(status:retryAfter:error:)` (the server's `Retry-After` and the parsed `RateHubErrorBody`), `.undecodable`, `.transport(String)`, `.cancelled`; `isAuthRejected` (401), `retryAfter` |
+| `RateHubRetryPolicy` | 3 attempts, exponential back-off with jitter, `maxDelay` 10 s; a server wait above `maxDelay` is NOT slept, the failure carries it |
+| `RateHubDecimal`, `RateHubTimestamp` | strict decimal-string and RFC 3339 parsing |
+| `RateHub` | `batches(_:)`, `dailyChunks(uids:days:)`, `dayString(utcDay:)`, limits (100 assets, 3 `vs`, 1000 daily pairs) |
+
+Rules enforced: money is `Decimal`, never `Double`, parsed from the server's decimal STRING (`83.64182091` round-trips
+exactly; a JSON number is dropped); a zero, negative, NaN or malformed price is "no rate" (finsumo#574); unknown JSON
+fields are ignored and one malformed item never drops the response; a `stale` quote is usable; an item whose `type`
+contradicts the asked class (`fiat` for crypto or the reverse) is dropped; 429/503 `Retry-After` and per-item
+`retry_after` are honoured with back-off, never in a tight loop; batches of at most 100 assets, daily grids of at most
+1000 pairs. A failed batch never throws: `failure` names the last failure and `rates` / `outcomes` keep what did arrive.
+
+### The finsumo-parity `FailoverPolicy` (finsumo#545)
+
+`FailoverPolicy.rateHub()` defaults, taken from finsumo's `RateHubEndpointResolver` / `RateHubHTTP.shouldFailover`:
+
+| Setting | Value |
+|---|---|
+| `response` | 403, 404, 429 and 500...599 are `.dead`; everything else (401 included: a wrong key is not a host failure) is `.alive` |
+| `error` | every error is `.dead` except `URLError.cancelled` (`.inconclusive`): an offline phone quarantines every host, as today. `strictErrors: false` switches to `FailoverPolicy.unreachable`, which keeps "offline" inconclusive (#545, decision 1) |
+| `quarantine` | 300 s |
+| `attemptTimeout` / `lastAttemptTimeout` | 6 s / 6 s (flat; the client hands the selector's per-attempt timeout to the transport) |
+| All quarantined | the selector clears the quarantines and walks the full list once (same as today) |
+| All dead | the last response is returned (the client honours its `Retry-After`), else the last error is thrown |
+
+Candidates are host-only URLs (`https://host`), so the quarantine key is the host. `RegionalHosts.chain(region:config:mode:overrides:)`
+builds finsumo's `RateHubHosts.chain` (regional host only for RU, pinned mode first, de-duplicated).
+
+### Endpoints covered, and what stays app-only
+
+| Endpoint | finsumo | sigma-tracker | In the module |
+|---|---|---|---|
+| `POST /v1/rates` | yes (`vs: usd`) | yes (`vs: usd`; fiat pairs with up to 3 `vs`; `include` change / sparkline / market) | yes |
+| `POST /v1/rates/daily` | yes (crypto, fiat matrix) | no | yes (the issue asks for it; finsumo is the only consumer today) |
+| `GET /v1/assets`, `POST /v1/assets/lookup`, `/v1/top`, `/v1/categories` | no (static uid table) | yes (fiat catalogue walk, contract lookup, coin search and registration, categories) | no: only sigma-tracker uses them, they stay there and can run through `client.post` / `client.get` |
+| `GET /healthz`, `/v1/meta` | `/healthz` probe | `/v1/meta` probe | through `client.get(path:)` |
+
+### Migration (each app adopts it in its own repo)
+
+| | finsumo | sigma-tracker |
+|---|---|---|
+| Replaced code | `Core/RateHubClient.swift`: `RateHubStatus`, `RateHubRate`, `RateHubRatesRequest/Response`, `RateHubDecimal`, `RateHubTimestamp`, `RateHubRetryPolicy`, `RateHubHTTPResponse`, `RateHubTransport`, `URLSessionRateHubTransport`, `RateHubClient`, `RateHub.batches`; `Core/RateHubDaily.swift`: `RateHubDailyRequest/Item/Response/Outcome/Key`, `RateHubDailyFinality`, `RateHub.dailyChunks/dayString/dailyPath/maxDailyPairs`, `RateHubClient.dailyRates/fetchDaily`; `Core/RateHubRegion.swift`: `RateHubHTTP.shouldFailover` and the whole `RateHubEndpointResolver` actor (this subsumes finsumo#545), `RateHubHosts.chain/orderedHosts` -> `RegionalHosts` | `RateHubHosts.chain/orderedHosts/orderedRoles/hostKey` -> `RegionalHosts` (`RateHubHostMode` -> `RegionalHostMode`, `RateHubRole` -> `RegionalHostRole`; the server-given regional exceptions of #1160 map onto `RegionalHostConfig.regional`); `RateHubHTTP.shouldFailover` and `RateHubEndpointResolver.perform/noteFailure/noteSuccess/isQuarantined` -> `HostSelector` + `FailoverPolicy.rateHub`; `RateHubPriceSource.makeRatesRequest` and the private `Rate` / `Change` / `Market` decoding -> `RateHubRatesRequest` / `RateHubRatesResponse` / `RateHubRate`; `RateHubFiatRateSource.makeRatesRequest/decode` -> `client.quotes(uids: [baseUID], vs: quotes)`; `RateHubHTTP.ErrorBody` -> `RateHubErrorBody`; `RateHubAuth.headerName` -> `RateHubAuth.apiKey`; `HostActivityLog` calls -> `onEvent` |
+| Stays in the app | `RateHubUIDs` (code <-> uid), `firstDailyDay`, `RateHubSource` and the `RateHubError` mapping, `CurrentRateQuote` and the `as_of` -> local-day rule (`observationDay`), `RateSnapshot`, `RateHubRegion.detector` + `RateHubRegionStore`, `RateHubHostMode`, `RateHubOverrides`, the API key value, `RateHubSession` (trust toggles: hand its session to `URLSessionRateHubTransport`), `RateLog`, `RateHubRegionModel` UI, the rate-hub on/off toggle | the API key (`RateHubAuth.builtInKey` and the override logic never move into the package), `RateHubConfig`, `RateHubTrustPolicy` / `RateHubSession`, `RateHubUID` / `RateHubBoundUID` / `RateHubDynamicHosts` (per-host dynamic uids: build each host's body inside `client.post(path:body:)`), `RatesBatch`, the `pending` follow-up on the issuing host, the `/v1/assets` pause (`RateHubAllHostsUnavailable`), `RateHubFiatCatalog`, `RateHubContractLookup`, `CoinSearchSource`, `CoinCatalog`, categories, the `PriceSeries` mapping, `FiatRateStore` |
+| Wiring | `HostSelector(policy: .rateHub(), detector: RateHubRegion.detector, regionWait: nil, candidates: { RegionalHosts.chain(...) })`; `resetQuarantine()` -> `selector.reset()`, `activeBaseURL` -> `selector.active`, the `/healthz` walk -> `client.get(path: "healthz")`; `RateHubDailyFinality.shared` -> an app-held instance passed to `dailyRates` (none for fiat) | `HostSelector(policy: .rateHub(attemptTimeout: 15, lastAttemptTimeout: 15), detector:, candidates:)` (15 s is today's request timeout; `/v1/meta` probes used 6 s); `resolve` / `probeHost` -> `client.get(path: "v1/meta")` or `selector.probeAll()` with a probe; a config change clears quarantine -> `selector.reset()` |
+| Behaviour changes | none with the defaults: same statuses, quarantine, wrap-around, 6 s timeout and retry budget. Failures are returned (`RateHubQuoteResult.failure`) instead of only logged, and a `Retry-After` above 10 s is surfaced instead of dropped silently. `contradicts(kind:)` takes `RateHubAssetClass` (`AssetKind.fiat` -> `.fiat`, else `.crypto`). Decide offline handling (`strictErrors`, #545 point 1) | no immediate second full pass after every host failed (the next call clears the quarantines instead); with every host on 503 the app sees the last host's `Retry-After` (was the largest across hosts): keep the largest in the app if it matters; 401 is `RateHubFailure.isAuthRejected` (the app keeps `keyRejection` and its "API key rejected" text); `Decimal` parsing is strict (a malformed or non-positive price is dropped; `Decimal(string:)` no longer reads a prefix); the single `pending` retry on the issuing host stays app code on `post`, while `quotes(uids:)` retries generically |

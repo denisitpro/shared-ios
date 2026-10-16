@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "RegionalEndpoints", targets: ["RegionalEndpoints"]),
         .library(name: "BackupFolder", targets: ["BackupFolder"]),
         .library(name: "AppLock", targets: ["AppLock"]),
+        .library(name: "RateHub", targets: ["RateHub"]),
     ],
     targets: [
         .target(name: "RegionDetection"),
@@ -31,6 +32,8 @@ let package = Package(
         .testTarget(name: "BackupFolderTests", dependencies: ["BackupFolder"]),
         .target(name: "AppLock"),
         .testTarget(name: "AppLockTests", dependencies: ["AppLock"]),
+        .target(name: "RateHub", dependencies: ["RegionalEndpoints"]),
+        .testTarget(name: "RateHubTests", dependencies: ["RateHub", "RegionalEndpoints"]),
     ],
     swiftLanguageModes: [.v6]
 )
