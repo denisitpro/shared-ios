@@ -5,6 +5,9 @@
 # Usage: generate-git-revision.sh <output.swift> <SymbolName> [repo-dir]
 #   -> public let <SymbolName> = "3c973eb-dirty"
 #
+# Xcode.app rewrites Localizable.xcstrings whenever it indexes the project, so the
+# catalog is excluded from the dirty check (#543).
+#
 # Meant for an xcodegen `preBuildScripts` entry; see README. The output file is
 # rewritten only when its content changes, and should be git-ignored so the
 # generated file itself never makes the tree "dirty".
@@ -15,7 +18,7 @@ SYMBOL="${2:?usage: generate-git-revision.sh <output.swift> <SymbolName> [repo-d
 REPO="${3:-.}"
 
 HASH=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo "dev")
-if [ "$HASH" != "dev" ] && [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+if [ "$HASH" != "dev" ] && [ -n "$(git -C "$REPO" status --porcelain -- . ':(exclude)**/Localizable.xcstrings' 2>/dev/null)" ]; then
   HASH="${HASH}-dirty"
 fi
 
