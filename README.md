@@ -199,6 +199,7 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `RegionalEndpoints` | `regional` |
 | `BackupFolder` | `backupfolder` |
 | `AppLock` | `applock` |
+| `RateHub` | `ratehub` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
 
