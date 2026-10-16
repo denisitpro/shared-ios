@@ -11,6 +11,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `TimeZonePicker` | Settings row (`UTC+3`) + searchable time-zone picker, selection is an IANA identifier binding |
 | `L7Proxy` | Client for the header-routed L7 reverse proxy (`lux-l7`): request routing, scope, redirect delegate. No UI |
 | `RegionalEndpoints` | Generic path selector (API hosts, proxy servers) with built-in region detection and an app-defined `FailoverPolicy`, plus the regional / global / reserve host chain. Builds on `RegionDetection` and `L7Proxy`. No UI, no hostnames |
+| `BackupFolder` | Backup destination: default location (app Documents / iCloud container) or a user-picked folder via security-scoped bookmark, atomic write, list, prune by retention, destination health with an explicit policy for a folder that stopped resolving. No UI |
 | `AppLock` | PIN + Face ID / Touch ID app lock: Keychain PIN hash and wrong-PIN throttle, biometric unlock with PIN fallback, device-passcode recovery, re-lock grace period, privacy cover, `@Observable` lock state, styled PIN pad and a root modifier whose window covers sheets |
 
 ## Adopting in an xcodegen app
@@ -37,6 +38,8 @@ targets:
         product: L7Proxy
       - package: SharedIOS
         product: RegionalEndpoints
+      - package: SharedIOS
+        product: BackupFolder
       - package: SharedIOS
         product: AppLock
 ```
@@ -193,6 +196,7 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `BuildInfo` | `buildinfo` |
 | `L7Proxy` | `l7proxy` |
 | `RegionalEndpoints` | `regional` |
+| `BackupFolder` | `backupfolder` |
 | `AppLock` | `applock` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
@@ -351,6 +355,158 @@ Migrating from `RegionalEndpointResolver` (removed in this breaking release): `R
 | `failoverAttemptTimeout` / `finalAttemptTimeout` / `quarantineDuration` | `attemptTimeout` / `lastAttemptTimeout` / `quarantine` on the policy |
 | `RegionalEndpointResponse` | `HostResponse` |
 | `activeBaseURL`, `resetQuarantine()`, `warmUp(check:)` | `active`, `reset()`, `probeAll()` (probe passed at init, returns `PathVerdict`) |
+
+## BackupFolder
+
+Where an app's backups go and how they are kept: the app's default location (its Documents, or its iCloud
+container when iCloud Drive is on) or a folder the user picked in the system picker (security-scoped
+bookmark), an atomic write into an optional subfolder, listing, pruning by retention, and a status of the
+destination. Foundation only, no UI; iOS and macOS. The app keeps file names, backup format, retention numbers,
+copy strings, accessibility ids and the folder picker.
+
+```swift
+import BackupFolder
+
+// Once, e.g. in a global: the store is Sendable and every method is nonisolated, so a background
+// task (the auto backup) can call it directly.
+let backupFolder = BackupFolderStore(
+    configuration: BackupFolderConfiguration(
+        keyPrefix: "",                                   // reproduces the app's existing key names, see below
+        defaultLocations: [.iCloud, .appDocuments],      // [] = a folder must be chosen first
+        defaultSubpath: ["backup", "myapp"],
+        customFolderSubpath: ["backup", "myapp"],        // appended under the pick unless it already ends so
+        unavailableFolderPolicy: .fallBackToDefaultLocation   // REQUIRED, see "A folder that stopped resolving"
+    )
+)
+
+try backupFolder.chooseFolder(urlFromPicker)             // the picker result; mints the bookmark under scoped access
+let result = try await backupFolder.write(zip, fileName: "myapp-20261016-101500.zip",
+                                          subfolder: "auto", recordAsLastBackup: false)
+try await backupFolder.prune(subfolder: "auto",
+                             policy: RetentionPolicy(maxAgeDays: 7, minimumKept: 1),
+                             parseDate: { name in myDate(fromBackupName: name) })   // nil = not ours, never touched
+let files = try await backupFolder.list(subfolder: "auto", parseDate: myDateParser)
+
+switch await backupFolder.status() {                     // or cachedStatus() in a SwiftUI body: never blocks
+case .ready(let d):                          show(d.displayPath, d.kind, d.isInsideApp)
+case .noDestination:                         showChooseFolder()
+case .unavailable(let reason, let fallback): showWarning(reason.message, writingTo: fallback?.displayPath)
+}
+if let failure = backupFolder.lastFailure() { showBanner(failure.message) }   // set by every failed write
+```
+
+### API
+
+| Symbol | Notes |
+|---|---|
+| `BackupFolderStore(configuration:persistence:bookmarking:iCloudContainerIdentifier:ubiquityLookup:documentsDirectory:now:)` | `Sendable` final class. `persistence` defaults to `UserDefaultsBackupPersistence()`; the rest are test seams |
+| `BackupFolderConfiguration(keyPrefix:defaultLocations:defaultSubpath:customFolderSubpath:appFolderName:unavailableFolderPolicy:overrideRoot:appContainerRoots:)` | `defaultLocations` and `unavailableFolderPolicy` have no default: the app decides. `overrideRoot` redirects everything (UI tests) |
+| `hasCustomFolder`, `chooseFolder(_:) throws`, `clearCustomFolder()` | bookmark lifecycle |
+| `status() async -> BackupFolderStatus`, `cachedStatus()` | `.noDestination` / `.ready(Destination)` / `.unavailable(UnavailableReason, fallback: Destination?)` |
+| `write(_:fileName:subfolder:recordAsLastBackup:) async throws -> WriteResult` | atomic; `WriteResult.destination`, `.fileURL`, `.usedFallback`, `.fallbackReason` |
+| `list(subfolder:parseDate:) async throws -> [BackupFile]` | newest first; `[]` for a folder that does not exist yet, throws when the destination is unavailable |
+| `prune(subfolder:policy:parseDate:now:calendar:) async throws -> [URL]` | deleted files; only names `parseDate` recognizes are touched |
+| `withDestination(subfolder:create:_:) async throws -> T` | body runs with access started, always stopped after; for restore reads |
+| `lastBackup()`, `recordLastBackup(_:)`, `lastFailure()` | persisted status records |
+| `RetentionPolicy(maxAgeDays:maxCount:minimumKept:)` | `expired(from:now:calendar:)` is pure. The age boundary day is purged; the `minimumKept` newest are never deleted |
+| `BackupFolderDisplay.path(for:appContainer:appFolderName:)`, `.isInside(_:of:)` | `iCloud Drive › backup › app` style breadcrumbs |
+| `BackupFolderStore.Keys(prefix:)` | persisted key names: `<prefix>backupFolderBookmark`, `...backupFolderLastBackup`, `...backupFolderLastFailure` |
+| `BackupFolderPersistence`, `SecurityScopedBookmarking` | seams; system implementations are `UserDefaultsBackupPersistence` and `SystemSecurityScopedBookmarking` |
+
+Security-scoped access is started and stopped inside each call; nothing hands a started scope to the caller.
+The iCloud container lookup (daemon IPC, forbidden on the main thread) runs once on a detached utility task and
+is cached (`invalidateICloudCache()` after the user signs in). Bookmarks: iOS uses default options minted while
+the picked URL's scope is active (a `.minimalBookmark` later resolves to an unwritable URL, sigma-tracker#428);
+macOS uses `.withSecurityScope` (the sandbox needs the app-scope bookmarks entitlement).
+
+### A folder that stopped resolving (finsumo#575)
+
+A picked folder can stop working: bookmark no longer resolves, folder deleted, folder moved to the Trash,
+folder not writable. The module never lets that pass silently:
+
+- `status()` / `cachedStatus()` return `.unavailable(reason, fallback:)` for the Settings row.
+- Every failed `write` stores a `BackupFailure` (`lastFailure()`), cleared by the next success or a new pick, so a
+  banner can show "backups stopped" although the auto backup that failed has no UI.
+- What `write` does is the app's explicit choice in `unavailableFolderPolicy`:
+  `.fail` throws `BackupFolderError.unavailable(reason)` and writes nowhere else (no folder, no backup: pass-sumo's
+  rule, sigma-tracker's behaviour); `.fallBackToDefaultLocation` writes into the first working default
+  location and returns `usedFallback == true` with the reason, while `status()` keeps saying `.unavailable`, so the
+  file lands somewhere findable but the problem stays visible. With no `defaultLocations` it behaves as `.fail`.
+- `list` and `prune` follow the same policy and throw instead of answering `[]`, so "no backups" is never confused
+  with "no folder".
+
+### Migrating the apps
+
+Apps adopt in their own repos and PRs. Keys: with the right `keyPrefix` the bookmark keeps its existing key and
+survives the migration.
+
+**finsumo** (`finsumo/Core/BackupFolder.swift`; the branch `572-auto-backup-off-main` calls it off the main actor,
+which the Sendable store supports): keep only the `-uiTestBackupDir` argument parsing and pass its folder as
+`overrideRoot`; delete the rest of the file. Configuration: `keyPrefix: ""` (`backupFolderBookmark` is unchanged),
+`defaultLocations: [.iCloud, .appDocuments]`, `defaultSubpath` and `customFolderSubpath` both `["backup", "finsumo"]`,
+policy `.fallBackToDefaultLocation` (the fix direction of #575; `.fail` would keep SafetyBackup refusing restores).
+
+| Today | Module |
+|---|---|
+| `BackupFolder.write(data:fileName:subfolder:recordAsLastBackup:defaults:)` | `store.write(_:fileName:subfolder:recordAsLastBackup:)`; the `defaults:` parameter disappears (the store owns its persistence), which removes the `UserDefaults` sending workaround in `AutoBackup.runIfNeeded` |
+| `AutoBackup.pruneOldBackups(in: dest.url, ...)` | `store.prune(subfolder: "auto", policy: RetentionPolicy(maxAgeDays: 7), parseDate: ...)`; `AutoBackup.backupDate(from:)` stays in the app as the parser |
+| `BackupFolder.lastBackup()` | `store.lastBackup()` |
+| `hasCustomFolder`, `adoptPickedFolder(_:)` / `setCustomFolder(_:)`, `clearCustomFolder()` | `hasCustomFolder`, `chooseFolder(_:)`, `clearCustomFolder()` |
+| `customFolderStatus()`: `.none` / `.unreachable` / `.insideApp` / `.configured` | `hasCustomFolder == false` / `.unavailable` / `.ready(d)` with `d.isInsideApp` / `.ready(d)` with `d.kind == .custom && !d.isInsideApp`; `isConfigured()` is the last one |
+| `resolveForDisplay()` (Settings render) | `cachedStatus()` |
+| `resolveForWriting` + `endAccess`, `resolveCustomBookmark` | gone: `write` / `withDestination` |
+| `humanPath(for:)`, `isInside(_:of:)` | `BackupFolderDisplay.path(for:appContainer:appFolderName:)`, `.isInside(_:of:)` |
+| `BackupFolder.Destination`, `DestinationKind` | `Destination`, `Destination.Kind` |
+
+Display labels: `Destination.displayPath` is built from `BackupFolderConfiguration.labels` (`DisplayLabels(localRoot:iCloudRoot:unknownRoot:separator:)`),
+and `BackupFolderDisplay.path(for:...labels:)` takes the same. The English defaults (`On My iPhone`, `iCloud Drive`,
+`…`, ` › `) reproduce finsumo's current strings exactly. Each app passes its own localized labels (pass-sumo on macOS
+passes its "On This Mac" wording instead of `On My iPhone`); the module contains no other user-visible copy except
+`UnavailableReason.message` and `BackupFolderError.errorDescription`, which are English fallbacks: apps map the
+`UnavailableReason` cases to their own localized text.
+
+Behaviour changes: an unreachable picked folder is no longer a silent daily failure: it falls back, and it shows
+in `status()` and `lastFailure()` (show them in Backup settings); a write failure into a picked folder follows the
+policy instead of always going to the local folder; the "Last backup" row moves from three keys
+(`lastBackupAt`, `lastBackupFileName`, `lastBackupDisplayPath`) to one JSON key: carry the old row over once with
+`recordLastBackup(_:)` and delete the old keys; new bookmarks are minted with default options under scoped access
+instead of `.minimalBookmark` (existing bookmarks keep resolving and are re-minted when stale); a picked folder
+in the Trash now counts as unavailable.
+
+**sigma-tracker** (`Core/Backup/BackupFolderStore.swift`): delete it. Configuration:
+`keyPrefix: "app.sigma9.SigmaTracker."` (reproduces `app.sigma9.SigmaTracker.backupFolderBookmark`),
+`defaultLocations: []` (a folder must be chosen first, as today), `customFolderSubpath: []`, policy `.fail`.
+`DebugBackupOptions.folderURL` becomes `overrideRoot`.
+
+| Today | Module |
+|---|---|
+| `hasFolder()` | `hasCustomFolder` |
+| `hasUsableFolder()` | `status()` / `cachedStatus()` is `.ready` |
+| `setFolder(_:)` / `clearFolder()` | `chooseFolder(_:)` / `clearCustomFolder()` (same bookmark options and scoped-access ordering as today) |
+| `resolve()` + `endAccess` (`BackupWriter`, `AutoBackup`) | `write(_:fileName:subfolder:)` / `withDestination` |
+| `displayPath()` / `displayName()` / `readablePath(for:)` | `.ready(d)`: `d.displayPath` / `d.root.lastPathComponent` / `BackupFolderDisplay.path(for:)` |
+| `AutoBackup.prune(in:...)` | `store.prune(subfolder:policy:parseDate:)` with `parseDate: { AutoBackup.backupDate(fromAutomaticName: $0) }` |
+
+Behaviour changes: a failed write now leaves a persisted `lastFailure()` the nudge or Settings can show; a failing
+stale-bookmark refresh no longer throws out of `resolve` (the old bookmark is kept and used); the Trash check is
+new; the fallback label for unrecognised paths shows the last four components instead of three.
+
+**pass-sumo** (`Model/BackupFolderStore.swift`, `Model/BookmarkScopeOptions.swift`; `UI/BackupFolderPicker.swift`
+stays: it is the only `NSOpenPanel` picker and the other apps use the iOS document picker, so there is no shared
+picker). Configuration: `keyPrefix: ""` (`backupFolderBookmark` unchanged), `defaultLocations: []`, policy `.fail`.
+
+| Today | Module |
+|---|---|
+| `SecurityScopedBookmarking`, `SystemSecurityScopedBookmarking` | same names and requirements in the module (`BookmarkScopeOptions` is built in: `.withSecurityScope` on macOS, none on iOS) |
+| `Status` `.notChosen` / `.chosen(url)` / `.unavailable` | `.noDestination` / `.ready(d)` (`d.root` is the URL) / `.unavailable(reason, fallback: nil)` |
+| `choose(_:)`, `turnOff()` | `chooseFolder(_:)`, `clearCustomFolder()` |
+| `isInTrash(_:)`, trash check in `status()` | built in (`.inTrash`) |
+| `scoped(_:_:)` | `withDestination` (async) |
+| `declinedKey`, `repromptKey`, `needsPrompt`, `decline()` | stay in the app: "asked and declined" is app UX, the module only knows the folder |
+
+Gap: the module API is `async` (the iCloud lookup is async), while `VaultBackupPolicy.root` / `scoped` are
+synchronous closures: pass-sumo either makes those async or keeps a thin sync layer over its own use of
+`SecurityScopedBookmarking` for now. Behaviour change: `.withoutUI` is now also passed when resolving on macOS.
 
 ## AppLock
 
