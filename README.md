@@ -247,7 +247,30 @@ let (data, _) = try await session.data(for: routing.apply(to: URLRequest(url: cu
 One reusable path selector for any use: API hosts, live proxy servers, mirrors. It answers two questions: "is this
 path alive" and "which path to use". All paths lead to one backend with one database, so there is no retry,
 idempotency or business logic inside. **The app defines everything else** in a `FailoverPolicy`: which errors and
-statuses mean "path dead", the timeouts and the quarantine. The package ships no hostnames and no status lists.
+statuses mean "path dead", the timeouts and the quarantine. The package ships no hostnames.
+
+**Apps with their own backend use the standard rule set** (#33) and supply only a recognizer for their backend's
+answers:
+
+```swift
+let policy = FailoverPolicy.standard(
+    recognizer: .errorEnvelope(healthKeys: ["status", "version"]),   // {"error":{"code":…}}, health {"status":"ok",…}
+    attemptTimeout: 4, lastAttemptTimeout: 30, quarantine: 24 * 60 * 60
+)
+```
+
+| Answer | Verdict |
+|---|---|
+| Any `URLError` except phone-side (cancelled, offline, data/roaming off, call active): TLS and certificate trust, DNS, refused, timeout, dropped, unparsable | dead |
+| Phone-side `URLError`, non-URL error | inconclusive (quarantines nothing) |
+| Health probe (`HostResponse.isHealthProbe`): 2xx that `isHealthy` accepts | alive; anything else dead |
+| The backend's own answer (`isOwnAnswer`), any status | alive |
+| Anything else: 2xx/3xx alive; plain/HTML/foreign 4xx and 5xx | dead |
+
+The response type passes `body` (and `isHealthProbe` for the health call); both default to `nil`/`false`, so
+existing `HostResponse` conformers compile unchanged. A custom `BackendRecognizer(isOwnAnswer:isHealthy:)` covers
+other shapes (e.g. "any JSON content type is ours"). When every host ends up quarantined the selector clears them
+and walks the whole chain again.
 
 ```swift
 import RegionDetection

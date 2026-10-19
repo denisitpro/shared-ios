@@ -15,18 +15,26 @@ public protocol HostResponse: Sendable {
     var statusCode: Int { get }
     /// A response header (case-insensitive); `nil` when absent. Types that cannot expose headers keep the default.
     func value(forHTTPHeaderField field: String) -> String?
+    /// The response body, for policies that must tell the app's own backend from whatever else answered
+    /// (``FailoverPolicy/standard(recognizer:attemptTimeout:lastAttemptTimeout:quarantine:)``). Default `nil`.
+    var body: Data? { get }
+    /// True when this answer is the app's health check (e.g. `GET /health`), which the standard policy judges
+    /// stricter than an API call. Default `false`.
+    var isHealthProbe: Bool { get }
 }
 
 extension HostResponse {
     public func value(forHTTPHeaderField field: String) -> String? { nil }
+    public var body: Data? { nil }
+    public var isHealthProbe: Bool { false }
 }
 
 extension HTTPURLResponse: HostResponse {}
 
 /// The app's own definition of "this path is dead": the selector hard-codes none of it.
 ///
-/// The package ships no status lists. Every app writes its own `response` / `error` closures; the only preset is
-/// ``l7Proxy`` because proxy semantics belong to the shared `L7Proxy` module.
+/// Apps that talk to their own backend use ``standard(recognizer:attemptTimeout:lastAttemptTimeout:quarantine:)``
+/// and supply only a ``BackendRecognizer``; ``l7Proxy`` and `rateHub` are the other presets.
 public struct FailoverPolicy: Sendable {
     public static let defaultAttemptTimeout: TimeInterval = 3
     public static let defaultLastAttemptTimeout: TimeInterval = 10
@@ -57,17 +65,18 @@ public struct FailoverPolicy: Sendable {
         self.quarantine = quarantine
     }
 
-    /// "The path cannot be reached" is `.dead`: timeout, refused connection, host not found, DNS failure, TLS
-    /// handshake failure, dropped connection, garbage response. Everything else (offline, cancelled, non-URL
-    /// errors) says nothing about the path and is `.inconclusive`: an offline phone must not quarantine every host.
+    /// Every transport error is the path being dead (#33): TLS and certificate trust (a host with a broken or
+    /// missing certificate), DNS, refused, timeout, dropped connection, garbage or unparsable response, redirect
+    /// loops. Only errors about the phone itself say nothing about the path and are `.inconclusive`, so an
+    /// offline phone quarantines nothing: cancelled, offline, cellular data or roaming off, a call holding the
+    /// radio. Non-URL errors (cancellation, the app's own) are `.inconclusive` too.
     public static func unreachable(_ error: any Error) -> PathVerdict {
         guard let code = (error as? URLError)?.code else { return .inconclusive }
-        switch code {
-        case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
-             .networkConnectionLost, .secureConnectionFailed, .badServerResponse:
-            return .dead
-        default:
-            return .inconclusive
-        }
+        return phoneSideCodes.contains(code) ? .inconclusive : .dead
     }
+
+    /// URL errors caused by the device or the user, not by the path.
+    public static let phoneSideCodes: Set<URLError.Code> = [
+        .cancelled, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+    ]
 }
