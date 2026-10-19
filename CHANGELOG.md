@@ -6,6 +6,10 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.9.1 — 2026-10-19
+
+- #33 — RegionalEndpoints: `FailoverPolicy.standard(recognizer:)`, one failover rule set for apps with their own backend (TLS/certificate and every other host-side transport error, foreign 4xx/5xx and a non-healthy `/health` all move to the next host; the backend's own error answer never does); `HostResponse` gains `body` and `isHealthProbe` with defaults; `unreachable` now calls every URL error dead except phone-side ones (offline, cancelled, data or roaming off, call active), which changes `l7Proxy`, `ProxySelector.healthzProbe` and `rateHub(strictErrors: false)` the same way.
+
 ## 0.9.0 — 2026-10-16
 
 - #23 — `scripts/generate-git-revision.sh` no longer marks a build `-dirty` when the only change is `Localizable.xcstrings`, which Xcode.app rewrites whenever it indexes a project.
