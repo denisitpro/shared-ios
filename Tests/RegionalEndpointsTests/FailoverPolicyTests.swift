@@ -33,13 +33,20 @@ struct FailoverPolicyTests {
     // MARK: unreachable
 
     @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
-                      .networkConnectionLost, .secureConnectionFailed, .badServerResponse])
+                      .networkConnectionLost, .secureConnectionFailed, .badServerResponse,
+                      // #33: certificate trust ("unable to get local issuer certificate" is -1202) and the rest.
+                      .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                      .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired,
+                      .cannotParseResponse, .zeroByteResource, .httpTooManyRedirects, .redirectToNonExistentLocation,
+                      .resourceUnavailable, .cannotLoadFromNetwork, .userAuthenticationRequired, .badURL,
+                      .appTransportSecurityRequiresSecureConnection, .unknown])
     func unreachableErrorsAreDead(_ code: URLError.Code) {
         #expect(FailoverPolicy.unreachable(URLError(code)) == .dead)
     }
 
-    @Test(arguments: [URLError.Code.notConnectedToInternet, .cancelled, .userAuthenticationRequired, .badURL])
-    func otherURLErrorsAreInconclusive(_ code: URLError.Code) {
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .cancelled, .dataNotAllowed, .internationalRoamingOff,
+                      .callIsActive])
+    func phoneSideErrorsAreInconclusive(_ code: URLError.Code) {
         #expect(FailoverPolicy.unreachable(URLError(code)) == .inconclusive)
     }
 
