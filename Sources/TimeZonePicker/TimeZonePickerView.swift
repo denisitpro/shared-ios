@@ -3,7 +3,8 @@ import SwiftUI
 /// The pushed picker screen: a searchable list of zones (`GMT±N`, name, cities),
 /// sorted by current offset, with the selection checked and scrolled into view on open.
 /// Tapping a zone writes its IANA identifier to `selection` and pops the screen.
-/// Wording, tint and accessibility identifiers are injected.
+/// Wording, tint and accessibility identifiers are injected. Names, cities and search use `locale`
+/// when given, otherwise the SwiftUI environment locale (`\.locale`, which carries an in-app language).
 public struct TimeZonePickerView: View {
     public struct Copy: Sendable {
         public var title: String
@@ -30,11 +31,12 @@ public struct TimeZonePickerView: View {
     @Binding private var selection: String
     private let copy: Copy
     private let identifiers: Identifiers
-    private let locale: Locale
+    private let locale: Locale?
     private let now: Date
     private let tint: Color?
 
     @State private var query = ""
+    @Environment(\.locale) private var environmentLocale
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var offsetWidth: CGFloat = 84
 
@@ -42,7 +44,7 @@ public struct TimeZonePickerView: View {
         selection: Binding<String>,
         copy: Copy = .init(),
         identifiers: Identifiers = .init(),
-        locale: Locale = .current,
+        locale: Locale? = nil,
         now: Date = .now,
         tint: Color? = nil
     ) {
@@ -55,7 +57,7 @@ public struct TimeZonePickerView: View {
     }
 
     public var body: some View {
-        let rows = TimeZoneDirectory(locale: locale, now: now).rows(including: selection, matching: query)
+        let rows = TimeZoneDirectory(locale: locale ?? environmentLocale, now: now).rows(including: selection, matching: query)
         ScrollViewReader { proxy in
             List {
                 ForEach(rows) { row in

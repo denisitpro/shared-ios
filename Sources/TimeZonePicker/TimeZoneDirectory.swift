@@ -50,6 +50,8 @@ public struct TimeZoneDirectory: Sendable {
         "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0",
     ]
 
+    private static let englishLocale = Locale(identifier: "en_US")
+
     private let catalog: [TimeZoneEntry]
     private let locale: Locale
     private let now: Date
@@ -77,13 +79,21 @@ public struct TimeZoneDirectory: Sendable {
         let name = isUTC ? "UTC" : localized ?? entry?.englishName ?? Self.fallbackName(identifier)
         // A zone outside the catalog gets its identifier tail as its only "city", so it
         // is distinguishable from a catalog zone with the same generic name, and searchable.
-        let cities = entry?.cities ?? (isUTC ? [] : [Self.fallbackName(identifier)])
+        let cities = entry?.cities(for: locale) ?? (isUTC ? [] : [Self.fallbackName(identifier)])
+        // Searchable in the UI language (name, cities) and still in English (name, cities,
+        // IANA id), so "Moscow" works in a Russian UI and "Москва" in a Russian UI too.
         var fields = [name]
         fields.append(contentsOf: cities)
+        if let english = zone.flatMap({ nameResolver($0, Self.englishLocale) }).flatMap(Self.usableName) {
+            fields.append(english)
+        }
         if let entry {
             fields.append(entry.englishName)
+            fields.append(contentsOf: entry.cities)
             fields.append(contentsOf: entry.aliases)
         }
+        fields.append(identifier)
+        fields.append(identifier.replacingOccurrences(of: "_", with: " "))
         fields.append(TimeZoneOffsetFormatter.gmt(seconds: offset))
         fields.append(TimeZoneOffsetFormatter.utc(seconds: offset))
         return TimeZoneRow(
