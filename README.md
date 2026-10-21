@@ -168,7 +168,7 @@ Section {
 - `TimeZoneDirectory(locale:now:catalog:nameResolver:)`: the tested core. `row(for:)`, `rows(including:matching:)`.
   Both `locale` and `now` are injected; nothing reads the device locale, time zone or clock.
 - `TimeZoneOffsetFormatter.gmt(seconds:)` / `.utc(seconds:)`: `GMT+3`, `UTC+5:30`, `UTC-2:30`, `GMT+0`.
-- `TimeZoneCatalog.entries`: 30 curated zones (`UTC` is its own zone, no cities; the Central European row also lists Madrid).
+- `TimeZoneCatalog.entries`: 45 curated zones (`UTC` is its own zone, no cities): 30 world zones plus the Russian zones and Minsk, Baku, Bishkek, Chisinau. A row lists up to four cities, each with an en, es and ru name; a city goes on the row of its real IANA zone (Kemerovo with Krasnoyarsk, Saint Petersburg and Kazan with Moscow).
 
 Rules worth knowing:
 

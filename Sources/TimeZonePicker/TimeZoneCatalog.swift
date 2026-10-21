@@ -36,7 +36,7 @@ public struct TimeZoneEntry: Sendable, Hashable {
     }
 }
 
-/// The built-in 30-zone catalog. Zones outside it are still supported as a selection
+/// The built-in 45-zone catalog (30 world zones plus the Russian time zones and their CIS neighbours). Zones outside it are still supported as a selection
 /// (see `TimeZoneDirectory`).
 ///
 /// City names are curated here, not read from Foundation (which has no city names): a
@@ -58,22 +58,37 @@ public enum TimeZoneCatalog {
         entry("Europe/Lisbon", "Western European Time", "Lisbon", es: "Lisboa", ru: "Лиссабон", "wet west"),
         entry("Europe/Berlin", "Central European Time", "Berlin|Paris|Madrid|Belgrade", es: "Berlín|París|Madrid|Belgrado", ru: "Берлин|Париж|Мадрид|Белград", "cet cest"),
         entry("Europe/Kyiv", "Eastern European Time", "Kyiv|Athens|Helsinki", es: "Kiev|Atenas|Helsinki", ru: "Киев|Афины|Хельсинки", "eet eest"),
-        entry("Europe/Moscow", "Moscow Time", "Moscow", es: "Moscú", ru: "Москва", "msk"),
+        entry("Europe/Kaliningrad", "Kaliningrad Time", "Kaliningrad", es: "Kaliningrado", ru: "Калининград", "eet"),
+        entry("Europe/Chisinau", "Moldova Time", "Chisinau", es: "Chisináu", ru: "Кишинёв", "eet eest"),
+        entry("Europe/Moscow", "Moscow Time", "Moscow|Saint Petersburg|Kazan|Nizhny Novgorod", es: "Moscú|San Petersburgo|Kazán|Nizhni Nóvgorod", ru: "Москва|Санкт-Петербург|Казань|Нижний Новгород", "msk"),
+        entry("Europe/Minsk", "Belarus Time", "Minsk", es: "Minsk", ru: "Минск", ""),
         entry("Europe/Istanbul", "Turkey Time", "Istanbul", es: "Estambul", ru: "Стамбул", "trt"),
         entry("Asia/Dubai", "Gulf Time", "Dubai", es: "Dubái", ru: "Дубай", "gst"),
+        entry("Europe/Samara", "Samara Time", "Samara|Izhevsk", es: "Samara|Izhevsk", ru: "Самара|Ижевск", "samt"),
+        entry("Asia/Baku", "Azerbaijan Time", "Baku", es: "Bakú", ru: "Баку", "azt"),
         entry("Asia/Tbilisi", "Georgia Time", "Tbilisi", es: "Tiflis", ru: "Тбилиси", "get"),
         entry("Asia/Yerevan", "Armenia Time", "Yerevan", es: "Ereván", ru: "Ереван", "amt"),
         entry("Asia/Almaty", "Kazakhstan Time", "Almaty", es: "Almatý", ru: "Алматы", "almt"),
         entry("Asia/Tashkent", "Uzbekistan Time", "Tashkent", es: "Taskent", ru: "Ташкент", "uzt"),
+        entry("Asia/Yekaterinburg", "Yekaterinburg Time", "Yekaterinburg|Chelyabinsk|Perm|Ufa", es: "Ekaterimburgo|Cheliábinsk|Perm|Ufá", ru: "Екатеринбург|Челябинск|Пермь|Уфа", "yekt"),
         entry("Asia/Kolkata", "India Time", "Kolkata|Mumbai|Delhi", es: "Calcuta|Bombay|Delhi", ru: "Калькутта|Мумбаи|Дели", "ist"),
         entry("Asia/Kathmandu", "Nepal Time", "Kathmandu", es: "Katmandú", ru: "Катманду", "npt"),
+        entry("Asia/Omsk", "Omsk Time", "Omsk", es: "Omsk", ru: "Омск", "omst"),
+        entry("Asia/Bishkek", "Kyrgyzstan Time", "Bishkek", es: "Biskek", ru: "Бишкек", "kgt"),
         entry("Asia/Bangkok", "Indochina Time", "Bangkok|Hanoi|Ho Chi Minh City", es: "Bangkok|Hanói|Ciudad Ho Chi Minh", ru: "Бангкок|Ханой|Хошимин", "ict"),
+        entry("Asia/Novosibirsk", "Novosibirsk Time", "Novosibirsk|Tomsk|Barnaul", es: "Novosibirsk|Tomsk|Barnaúl", ru: "Новосибирск|Томск|Барнаул", "novt"),
+        entry("Asia/Krasnoyarsk", "Krasnoyarsk Time", "Krasnoyarsk|Kemerovo", es: "Krasnoyarsk|Kémerovo", ru: "Красноярск|Кемерово", "krat"),
         entry("Asia/Singapore", "Singapore Time", "Singapore", es: "Singapur", ru: "Сингапур", "sgt"),
         entry("Asia/Makassar", "Central Indonesia Time", "Bali", es: "Bali", ru: "Бали", "wita"),
         entry("Asia/Shanghai", "China Time", "Beijing|Shanghai|Hong Kong", es: "Pekín|Shanghái|Hong Kong", ru: "Пекин|Шанхай|Гонконг", "hkt cst"),
+        entry("Asia/Irkutsk", "Irkutsk Time", "Irkutsk|Ulan-Ude", es: "Irkutsk|Ulán-Udé", ru: "Иркутск|Улан-Удэ", "irkt"),
         entry("Asia/Tokyo", "Japan Time", "Tokyo", es: "Tokio", ru: "Токио", "jst"),
         entry("Asia/Seoul", "Korea Time", "Seoul", es: "Seúl", ru: "Сеул", "kst"),
+        entry("Asia/Yakutsk", "Yakutsk Time", "Yakutsk|Chita", es: "Yakutsk|Chitá", ru: "Якутск|Чита", "yakt"),
         entry("Australia/Sydney", "Eastern Australia Time", "Sydney|Melbourne", es: "Sídney|Melbourne", ru: "Сидней|Мельбурн", "aest aedt"),
+        entry("Asia/Vladivostok", "Vladivostok Time", "Vladivostok|Khabarovsk", es: "Vladivostok|Jabárovsk", ru: "Владивосток|Хабаровск", "vlat"),
+        entry("Asia/Magadan", "Magadan Time", "Magadan|Yuzhno-Sakhalinsk", es: "Magadán|Yuzhno-Sajalinsk", ru: "Магадан|Южно-Сахалинск", "magt"),
+        entry("Asia/Kamchatka", "Kamchatka Time", "Petropavlovsk-Kamchatsky", es: "Petropavlovsk-Kamchatski", ru: "Петропавловск-Камчатский", "pett"),
         entry("Pacific/Auckland", "New Zealand Time", "Auckland", es: "Auckland", ru: "Окленд", "nzst nzdt"),
     ]
 
