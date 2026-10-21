@@ -30,15 +30,16 @@ public struct TimeZoneSettingRow: View {
     @Binding private var selection: String
     private let copy: Copy
     private let identifiers: Identifiers
-    private let locale: Locale
+    private let locale: Locale?
     private let now: Date
     private let tint: Color?
+    @Environment(\.locale) private var environmentLocale
 
     public init(
         selection: Binding<String>,
         copy: Copy = .init(),
         identifiers: Identifiers = .init(),
-        locale: Locale = .current,
+        locale: Locale? = nil,
         now: Date = .now,
         tint: Color? = nil
     ) {
@@ -51,7 +52,7 @@ public struct TimeZoneSettingRow: View {
     }
 
     public var body: some View {
-        let row = TimeZoneDirectory(locale: locale, now: now).row(for: selection)
+        let row = TimeZoneDirectory(locale: locale ?? environmentLocale, now: now).row(for: selection)
         NavigationLink {
             TimeZonePickerView(
                 selection: $selection,

@@ -129,21 +129,21 @@ struct SearchTests {
 
 struct UnknownSelectionTests {
     @Test func uncataloguedIdentifierRendersAndIsListed() {
-        let dir = directory(resolver: { _, _ in "Novosibirsk Time" })
-        let row = dir.row(for: "Asia/Novosibirsk")
-        #expect(row.name == "Novosibirsk Time")
-        #expect(row.gmtLabel == "GMT+7")
+        let dir = directory(resolver: { _, _ in "Dhaka Time" })
+        let row = dir.row(for: "Asia/Dhaka")
+        #expect(row.name == "Dhaka Time")
+        #expect(row.gmtLabel == "GMT+6")
         #expect(row.isInCatalog == false)
-        let rows = dir.rows(including: "Asia/Novosibirsk")
+        let rows = dir.rows(including: "Asia/Dhaka")
         #expect(rows.count == TimeZoneCatalog.entries.count + 1)
-        #expect(ids(rows).contains("Asia/Novosibirsk"))
+        #expect(ids(rows).contains("Asia/Dhaka"))
         #expect(rows.map(\.offsetSeconds) == rows.map(\.offsetSeconds).sorted())
     }
 
     @Test func uncataloguedRowGetsIdentifierTailAsCity() {
         let dir = TimeZoneDirectory(locale: en, now: winter)
         #expect(dir.row(for: "Asia/Ho_Chi_Minh").cities == ["Ho Chi Minh"])
-        #expect(dir.row(for: "Asia/Novosibirsk").cities == ["Novosibirsk"])
+        #expect(dir.row(for: "Asia/Dhaka").cities == ["Dhaka"])
         #expect(dir.row(for: "Europe/Kiev").cities == ["Kiev"])
         // Distinguishable from the catalog's Indochina row, which has the same offset and name.
         let rows = dir.rows(including: "Asia/Ho_Chi_Minh")
@@ -157,12 +157,12 @@ struct UnknownSelectionTests {
     }
 
     @Test func extraRowIsSearchable() {
-        let dir = directory(resolver: { zone, _ in zone.identifier == "Asia/Novosibirsk" ? "Novosibirsk Time" : nil })
-        #expect(ids(dir.rows(including: "Asia/Novosibirsk", matching: "novosib")) == ["Asia/Novosibirsk"])
+        let dir = directory(resolver: { zone, _ in zone.identifier == "Asia/Dhaka" ? "Dhaka Time" : nil })
+        #expect(ids(dir.rows(including: "Asia/Dhaka", matching: "dha")) == ["Asia/Dhaka"])
     }
 
     @Test func uncataloguedWithNoNameFallsBackToIdentifierTail() {
-        #expect(directory().row(for: "Asia/Novosibirsk").name == "Novosibirsk")
+        #expect(directory().row(for: "Asia/Dhaka").name == "Dhaka")
     }
 
     @Test func unresolvableIdentifierDoesNotCrash() {

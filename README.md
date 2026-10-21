@@ -161,16 +161,20 @@ Section {
 - `TimeZonePickerView(selection:copy:identifiers:locale:now:tint:)`: `.searchable` list sorted by the current,
   DST-aware offset (ties by name). Columns: tabular `GMT±N`, zone name, ` — cities` in secondary colour, checkmark.
   The selected row is scrolled into view on open; tapping a row sets `selection` and pops. Empty search shows
-  `copy.noResults`. Search is case- and diacritic-insensitive over the offset (`+3`, `gmt+3`, `-5`), name, cities and
-  hidden abbreviation aliases (`est`, `cet`; never displayed).
+  `copy.noResults`. Search is case- and diacritic-insensitive over the offset (`+3`, `gmt+3`, `-5`), the localized name
+  and cities, the English name and cities, the IANA identifier (`europe/moscow`, `buenos_aires`) and hidden abbreviation
+  aliases (`est`, `cet`; never displayed). `locale` is optional: when omitted the view uses the SwiftUI environment
+  locale (`\.locale`), so an in-app language set with `.environment(\.locale, ...)` drives names, cities and search.
 - `TimeZoneDirectory(locale:now:catalog:nameResolver:)`: the tested core. `row(for:)`, `rows(including:matching:)`.
   Both `locale` and `now` are injected; nothing reads the device locale, time zone or clock.
 - `TimeZoneOffsetFormatter.gmt(seconds:)` / `.utc(seconds:)`: `GMT+3`, `UTC+5:30`, `UTC-2:30`, `GMT+0`.
-- `TimeZoneCatalog.entries`: 30 curated zones (`UTC` is its own zone, no cities).
+- `TimeZoneCatalog.entries`: 45 curated zones (`UTC` is its own zone, no cities): 30 world zones plus the Russian zones and Minsk, Baku, Bishkek, Chisinau. A row lists up to four cities, each with an en, es and ru name; a city goes on the row of its real IANA zone (Kemerovo with Krasnoyarsk, Saint Petersburg and Kazan with Moscow).
 
 Rules worth knowing:
 
 - Selection is an IANA identifier; the package stores nothing (no `UserDefaults`).
+- City names are curated in `TimeZoneCatalog` (Foundation has none): English, Spanish (`es`) and Russian (`ru`), any other
+  language falls back to English; `TimeZoneEntry.cities(for:)` picks by the locale's language code.
 - Zone names use `TimeZone.localizedName(for: .generic, locale:)`, so a ru/es app gets localized names. When Foundation
   returns nil or a raw `GMT+03:00`-style string, the curated English name is used (identifier tail for zones outside the catalog).
 - A selection that is not in the catalog (e.g. `Asia/Novosibirsk`) still renders correctly (generic name + offset) and
