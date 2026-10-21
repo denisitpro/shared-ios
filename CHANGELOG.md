@@ -6,6 +6,10 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.10.0 — 2026-10-21
+
+- #38 — TimeZonePicker: zone names, cities and search follow the UI language (en, es, ru; other languages fall back to English cities). `TimeZoneEntry` gains `localizedCities` and `cities(for:)` (defaulted, source compatible); the catalog carries es and ru city names; search also matches the English name, English cities and the IANA identifier in any language; the Central European row lists Madrid. `TimeZonePickerView` and `TimeZoneSettingRow` take `locale: Locale? = nil` and, when nil, use the SwiftUI environment locale (`\.locale`) instead of `Locale.current`, so an in-app language applies. (sender-ios#160, shared-ios#38). The catalog grows from 30 to 45 zones: all Russian time zones (Kaliningrad, Moscow, Samara, Yekaterinburg, Omsk, Novosibirsk, Krasnoyarsk, Irkutsk, Yakutsk, Vladivostok, Magadan, Kamchatka) with major Russian cities, plus Minsk, Baku, Bishkek and Chisinau.
+
 ## 0.9.1 — 2026-10-19
 
 - #33 — RegionalEndpoints: `FailoverPolicy.standard(recognizer:)`, one failover rule set for apps with their own backend (TLS/certificate and every other host-side transport error, foreign 4xx/5xx and a non-healthy `/health` all move to the next host; the backend's own error answer never does); `HostResponse` gains `body` and `isHealthProbe` with defaults; `unreachable` now calls every URL error dead except phone-side ones (offline, cancelled, data or roaming off, call active), which changes `l7Proxy`, `ProxySelector.healthzProbe` and `rateHub(strictErrors: false)` the same way.
