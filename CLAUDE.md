@@ -56,7 +56,7 @@ fragments into `CHANGELOG.md` and deletes them. Same mechanism as finsumo (owner
   (`feat`/`fix`/`docs`/`refactor`/`test`). Multi-line body explains WHY.
   Reference issues (`Closes #N` / `Refs #N`).
 - **PRs**: the assistant opens its PRs itself and merges them itself
-  (`gh pr merge --squash` once work is done, `swift build && swift test` green,
+  (`gh pr merge --merge --delete-branch` once work is done, `swift build && swift test` green,
   and `mergeStateStatus` CLEAN), without asking and without waiting for the
   owner — standing permission from the owner 2026-10-06, same as in finsumo.
   Never push straight to `main`. If a tool permission check denies
