@@ -6,6 +6,10 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.10.1 — 2026-10-27
+
+- #42 — BuildInfo: `scripts/generate-git-revision.sh` ignores every `*.xcstrings` in the dirty check (Xcode also rewrites `InfoPlist.xcstrings`, which used to stamp a build `-dirty`); README now documents running the script from the resolved package checkout instead of copying it into the app (denisitpro/notixy-ios#211, shared-ios#42). Regression test `GitRevisionScriptTests`.
+
 ## 0.10.0 — 2026-10-21
 
 - #38 — TimeZonePicker: zone names, cities and search follow the UI language (en, es, ru; other languages fall back to English cities). `TimeZoneEntry` gains `localizedCities` and `cities(for:)` (defaulted, source compatible); the catalog carries es and ru city names; search also matches the English name, English cities and the IANA identifier in any language; the Central European row lists Madrid. `TimeZonePickerView` and `TimeZoneSettingRow` take `locale: Locale? = nil` and, when nil, use the SwiftUI environment locale (`\.locale`) instead of `Locale.current`, so an in-app language applies. (sender-ios#160, shared-ios#38). The catalog grows from 30 to 45 zones: all Russian time zones (Kaliningrad, Moscow, Samara, Yekaterinburg, Omsk, Novosibirsk, Krasnoyarsk, Irkutsk, Yakutsk, Vladivostok, Magadan, Kamchatka) with major Russian cities, plus Minsk, Baku, Bishkek and Chisinau.
