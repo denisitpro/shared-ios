@@ -116,22 +116,30 @@ VersionFooter(info: info, copiedText: "Copied", accessibilityIdentifier: "more-v
 
 ### Git revision (pre-build script)
 
-The revision has no Info.plist key. Copy `scripts/generate-git-revision.sh` into the app repo and run it as a
-pre-build script; it writes `public let <Symbol> = "<short sha>[-dirty]"`:
+The revision has no Info.plist key. Run `scripts/generate-git-revision.sh` from the resolved package checkout as a
+pre-build script (no copy in the app, so the version pinned in `Package.resolved` is the one that runs); it writes
+`public let <Symbol> = "<short sha>[-dirty]"`. Changes to any `*.xcstrings` (Xcode rewrites them on open) never
+make the revision `-dirty`.
 
 ```yaml
 preBuildScripts:
   - name: "Generate Build Version"
-    script: |
-      #!/bin/sh
-      "${SRCROOT}/scripts/generate-git-revision.sh" "${SRCROOT}/MyApp/Generated/Version.swift" myAppGitRevision
     outputFiles:
       - $(SRCROOT)/MyApp/Generated/Version.swift
+    script: |
+      #!/bin/sh
+      # Run shared-ios's script from the resolved package checkout (no copy in the app).
+      SCRIPT="${BUILD_DIR%/Build/*}/SourcePackages/checkouts/shared-ios/scripts/generate-git-revision.sh"
+      [ -f "$SCRIPT" ] || { echo "error: $SCRIPT not found; resolve the shared-ios package first"; exit 1; }
+      /bin/sh "$SCRIPT" "${SRCROOT}/MyApp/Generated/Version.swift" myAppGitRevision "${SRCROOT}"
     basedOnDependencyAnalysis: false
 ```
 
-Git-ignore the `Generated/` directory so the generated file never makes the tree "dirty".
-(A script file inside the package is not run by SwiftPM; each app keeps its own copy.)
+- Needs `ENABLE_USER_SCRIPT_SANDBOXING: NO` (the phase reads the checkout and runs git).
+- Works with Xcode's default DerivedData, `xcodebuild -derivedDataPath` and archives (`BUILD_DIR` always contains
+  `/Build/`), but not with `-clonedSourcePackagesDirPath`.
+- Git-ignore the `Generated/` directory so the generated file never makes the tree "dirty".
+- Pin `from: 0.10.1` or later (the release that ships this behavior).
 
 ## TimeZonePicker
 
