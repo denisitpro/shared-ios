@@ -20,7 +20,7 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
   issue bodies, PR bodies and commit messages use placeholders only
   (`example.com`, `example.org`, `proxy.example.net`). Live API / proxy / region
   hosts belong in the apps. A live incident write-up redacts the hostname; do
-  not paste `*.sky-1.org` or any other production host "for context". Existing
+  not paste any production host "for context". Existing
   `L7Proxy.defaultBaseURL` is grandfathered until a deliberate issue removes it;
   do not add more defaults or examples that name real hosts.
 - Apps adopt the package in their own repos and PRs, never from here.
