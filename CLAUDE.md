@@ -16,6 +16,13 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
   touch the network.
 - App-specific things (hosts, copy strings, colours, accessibility ids, Keychain
   service names, preference keys) stay in the app and are injected.
+- **No real infra hostnames in this repo.** Sources, Tests, README, CHANGELOG,
+  issue bodies, PR bodies and commit messages use placeholders only
+  (`example.com`, `example.org`, `proxy.example.net`). Live API / proxy / region
+  hosts belong in the apps. A live incident write-up redacts the hostname; do
+  not paste `*.sky-1.org` or any other production host "for context". Existing
+  `L7Proxy.defaultBaseURL` is grandfathered until a deliberate issue removes it;
+  do not add more defaults or examples that name real hosts.
 - Apps adopt the package in their own repos and PRs, never from here.
 - Releases are semver git tags: every release gets the package tag `X.Y.Z`
   (SwiftPM resolves only this; apps pin with `from:`) plus one `<module>-X.Y.Z`
