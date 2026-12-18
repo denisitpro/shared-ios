@@ -14,6 +14,7 @@ No third-party dependencies. Swift 6 language mode, strict concurrency. iOS 26+
 | `BackupFolder` | Backup destination: default location (app Documents / iCloud container) or a user-picked folder via security-scoped bookmark, atomic write, list, prune by retention, destination health with an explicit policy for a folder that stopped resolving. No UI |
 | `AppLock` | PIN + Face ID / Touch ID app lock: Keychain PIN hash and wrong-PIN throttle, biometric unlock with PIN fallback, device-passcode recovery, re-lock grace period, privacy cover, `@Observable` lock state, styled PIN pad and a root modifier whose window covers sheets |
 | `RateHub` | Client for the owner's rate-hub service: `POST /v1/rates` and `/v1/rates/daily` (fiat and crypto) over an injectable transport, strict `Decimal` parsing (a zero / negative / NaN price is "no rate"), API-key header injection, `Retry-After` handling, host choice through `RegionalEndpoints`' `HostSelector` with a finsumo-parity `FailoverPolicy` preset. No UI, no hostnames, no key |
+| `LanguagePicker` | Compact flag and language-code menu backed by app-provided language options and selection binding |
 
 ## Adopting in an xcodegen app
 
@@ -43,6 +44,8 @@ targets:
         product: BackupFolder
       - package: SharedIOS
         product: AppLock
+      - package: SharedIOS
+        product: LanguagePicker
 ```
 
 Then `xcodegen generate`. Versions are git tags (`0.1.0`, `0.2.0`, ...); apps pin with `from:`.
@@ -212,15 +215,37 @@ git tag -l 'buildinfo-*' --sort=-v:refname | head -1
 | `BackupFolder` | `backupfolder` |
 | `AppLock` | `applock` |
 | `RateHub` | `ratehub` |
+| `LanguagePicker` | `languagepicker` |
 
 The current version of a module is its latest `<prefix>-*` tag (command above).
+
+## LanguagePicker
+
+The app owns language codes, flags, endonyms, persistence, and translated accessibility copy. The package only presents
+the supplied choices and writes the selected code through the binding:
+
+```swift
+import LanguagePicker
+
+LanguagePicker(
+    selection: $languageCode,
+    options: [
+        .init(code: "en", flagEmoji: "🇬🇧", endonym: "English"),
+        .init(code: "ru", flagEmoji: "🇷🇺", endonym: "Русский"),
+    ],
+    accessibilityLabel: String(localized: "App language")
+)
+```
+
+The menu trigger shows the selected flag and uppercase code; each menu row shows the flag and endonym. `code` is also
+the binding value, so the app should use the same code format in its options and stored selection.
 
 ## Development
 
 ```sh
 swift build
 swift test
-xcodebuild -scheme RegionDetection -destination 'generic/platform=iOS Simulator' build   # iOS compile check
+xcodebuild -scheme LanguagePicker -destination 'generic/platform=iOS Simulator' build   # iOS compile check
 ```
 
 ## L7Proxy
