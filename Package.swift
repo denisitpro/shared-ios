@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "BackupFolder", targets: ["BackupFolder"]),
         .library(name: "AppLock", targets: ["AppLock"]),
         .library(name: "RateHub", targets: ["RateHub"]),
+        .library(name: "LanguagePicker", targets: ["LanguagePicker"]),
     ],
     targets: [
         .target(name: "RegionDetection"),
@@ -34,6 +35,8 @@ let package = Package(
         .testTarget(name: "AppLockTests", dependencies: ["AppLock"]),
         .target(name: "RateHub", dependencies: ["RegionalEndpoints"]),
         .testTarget(name: "RateHubTests", dependencies: ["RateHub", "RegionalEndpoints"]),
+        .target(name: "LanguagePicker"),
+        .testTarget(name: "LanguagePickerTests", dependencies: ["LanguagePicker"]),
     ],
     swiftLanguageModes: [.v6]
 )
