@@ -6,6 +6,10 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.11.0 — 2026-12-18
+
+- #53 — Add a reusable compact SwiftUI language picker with app-provided options and selection binding.
+
 ## 0.10.1 — 2026-10-27
 
 - #42 — BuildInfo: `scripts/generate-git-revision.sh` ignores every `*.xcstrings` in the dirty check (Xcode also rewrites `InfoPlist.xcstrings`, which used to stamp a build `-dirty`); README now documents running the script from the resolved package checkout instead of copying it into the app (denisitpro/notixy-ios#211, shared-ios#42). Regression test `GitRevisionScriptTests`.
