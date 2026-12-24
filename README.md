@@ -302,12 +302,14 @@ let policy = FailoverPolicy.standard(
 | Phone-side `URLError`, non-URL error | inconclusive (quarantines nothing) |
 | Health probe (`HostResponse.isHealthProbe`): 2xx that `isHealthy` accepts | alive; anything else dead |
 | The backend's own answer (`isOwnAnswer`), any status | alive |
-| Anything else: 2xx/3xx alive; plain/HTML/foreign 4xx and 5xx | dead |
+| 204 or 304 (no body to recognise), a 2xx with an `image/*` content type | alive |
+| Anything else, at any status (a 200 block page, a redirect, a plain or HTML error) | dead |
 
 The response type passes `body` (and `isHealthProbe` for the health call); both default to `nil`/`false`, so
-existing `HostResponse` conformers compile unchanged. A custom `BackendRecognizer(isOwnAnswer:isHealthy:)` covers
-other shapes (e.g. "any JSON content type is ours"). When every host ends up quarantined the selector clears them
-and walks the whole chain again.
+existing `HostResponse` conformers compile unchanged. `errorEnvelope` recognises the error envelope at any status
+and any JSON body on a 2xx. A custom `BackendRecognizer(isOwnAnswer:isHealthy:)` covers other shapes (e.g. "any JSON
+content type is ours"); it must accept the backend's successes, not only its errors. When every host ends up
+quarantined the selector clears them and walks the whole chain again.
 
 ```swift
 import RegionDetection
