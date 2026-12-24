@@ -45,6 +45,10 @@ output to a file (`> run.log 2>&1`) and watch progress; a run with no finished
 test for a few minutes is a hang — kill it and name the test. Never make a
 failing test green by loosening it; find out why it fails.
 
+A test that needs `UserDefaults` leases a suite with `TestDefaults.make()` (`Tests/TestSupport`) and never names
+one with a UUID: each unique written domain leaves a handle in cfprefsd and an orphan plist, and on a device about
+250 of them break every UI run until a reboot (#37).
+
 ## Changelog
 
 Every PR that changes the product adds ONE new file, `changelog.d/<issue-number>.md` (see
