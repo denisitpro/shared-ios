@@ -29,8 +29,8 @@ Shared iOS Swift package (`SharedIOS`) for the owner's apps. Private repo
   tag for each module that changed in that release, on the same commit. Module
   prefixes: `timezone` (TimeZonePicker), `region` (RegionDetection), `buildinfo`
   (BuildInfo), `l7proxy` (L7Proxy), `regional` (RegionalEndpoints), `backupfolder` (BackupFolder), `applock` (AppLock), `ratehub` (RateHub). A module's latest `<module>-*` tag is the last package version
-  where it changed. Tags are created only on the owner's explicit go for that
-  release; never move or delete a tag.
+  where it changed. Create and push release tags when the release is complete;
+  never move or delete a tag.
 
 ## Build & test
 
