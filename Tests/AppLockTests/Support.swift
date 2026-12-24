@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import Synchronization
+import TestSupport
 @testable import AppLock
 
 /// A manual monotonic clock (uptime) plus a wall clock that tests move independently.
@@ -212,9 +213,7 @@ enum Fixture {
     }
 
     static func defaults(enabled: Bool) -> UserDefaults {
-        let suite = "AppLockTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = TestDefaults.make()
         if enabled { defaults.set(true, forKey: keys.enabled) }
         return defaults
     }

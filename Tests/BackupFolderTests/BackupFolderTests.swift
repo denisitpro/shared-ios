@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
+import TestSupport
 @testable import BackupFolder
 
 /// A store wired to temp directories and fakes.
@@ -465,13 +466,15 @@ struct PersistenceTests {
     }
 
     @Test func userDefaultsPersistenceRoundTrips() {
-        let suite = "backupfolder-tests-\(UUID().uuidString)"
-        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults.make()
+        let suite = TestDefaults.domain(of: defaults)
         let p = UserDefaultsBackupPersistence(suiteName: suite)
-        p.set(Data([1, 2]), forKey: "k")
-        #expect(p.data(forKey: "k") == Data([1, 2]))
-        p.set(nil, forKey: "k")
-        #expect(p.data(forKey: "k") == nil)
+        withExtendedLifetime(defaults) {
+            p.set(Data([1, 2]), forKey: "k")
+            #expect(p.data(forKey: "k") == Data([1, 2]))
+            p.set(nil, forKey: "k")
+            #expect(p.data(forKey: "k") == nil)
+        }
     }
 }
 

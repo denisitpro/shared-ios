@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import RegionDetection
 
 struct ParserTests {
@@ -41,39 +42,41 @@ struct DetectedRegionTests {
 }
 
 struct StoreTests {
-    private func makeStore() -> (UserDefaultsRegionStore, String) {
-        let suite = "shared-ios-test-\(UUID().uuidString)"
-        return (UserDefaultsRegionStore(suiteName: suite, key: "r"), suite)
+    private func makeStore() -> (UserDefaultsRegionStore, UserDefaults) {
+        let defaults = TestDefaults.make()
+        let suite = TestDefaults.domain(of: defaults)
+        return (UserDefaultsRegionStore(suiteName: suite, key: "r"), defaults)
     }
 
     @Test func roundTrip() {
-        let (store, suite) = makeStore()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        #expect(store.load() == nil)
-        store.save(region("SG"))
-        #expect(store.load()?.countryCode == "SG")
-        #expect(store.load()?.checkedAt == Date(timeIntervalSince1970: 1_000))
+        let (store, defaults) = makeStore()
+        withExtendedLifetime(defaults) {
+            #expect(store.load() == nil)
+            store.save(region("SG"))
+            #expect(store.load()?.countryCode == "SG")
+            #expect(store.load()?.checkedAt == Date(timeIntervalSince1970: 1_000))
+        }
     }
 
     @Test func invalidCodeIsNotSavedAndCorruptDataReadsAsMissing() {
-        let (store, suite) = makeStore()
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        store.save(region("SGP"))
-        store.save(region(nil))
-        #expect(defaults.data(forKey: "r") == nil)
-        defaults.set(Data(#"{"countryCode":"Singapore","checkedAt":0}"#.utf8), forKey: "r")
-        #expect(store.load() == nil)
-        defaults.set(Data("garbage".utf8), forKey: "r")
-        #expect(store.load() == nil)
+        let (store, defaults) = makeStore()
+        withExtendedLifetime(defaults) {
+            store.save(region("SGP"))
+            store.save(region(nil))
+            #expect(defaults.data(forKey: "r") == nil)
+            defaults.set(Data(#"{"countryCode":"Singapore","checkedAt":0}"#.utf8), forKey: "r")
+            #expect(store.load() == nil)
+            defaults.set(Data("garbage".utf8), forKey: "r")
+            #expect(store.load() == nil)
+        }
     }
 
     @Test func lowercaseStoredCodeIsNormalized() {
-        let (store, suite) = makeStore()
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(Data(#"{"countryCode":"sg","checkedAt":10}"#.utf8), forKey: "r")
-        #expect(store.load()?.countryCode == "SG")
+        let (store, defaults) = makeStore()
+        withExtendedLifetime(defaults) {
+            defaults.set(Data(#"{"countryCode":"sg","checkedAt":10}"#.utf8), forKey: "r")
+            #expect(store.load()?.countryCode == "SG")
+        }
     }
 }
 
