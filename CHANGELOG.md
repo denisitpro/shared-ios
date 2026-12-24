@@ -6,6 +6,10 @@ Append-only, newest first. One section per release tag. Module versions: see the
 version is cut, folds every pending fragment into a new section here and deletes them. See
 [`changelog.d/README.md`](./changelog.d/README.md).
 
+## 0.11.1 — 2026-12-24
+
+- #48 — RegionalEndpoints: `FailoverPolicy.standard` calls an unrecognised 2xx or 3xx (a 200 block page, plain text, an empty 200, a redirect) a dead host and moves to the next one; it used to call them alive. 204, 304 and a 2xx `image/*` answer stay alive without the recognizer. `BackendRecognizer.errorEnvelope` also recognises any JSON body on a 2xx. No signature changes; a custom recognizer that accepts only errors must now accept the backend's successes too.
+
 ## 0.11.0 — 2026-12-18
 
 - #53 — Add a reusable compact SwiftUI language picker with app-provided options and selection binding.
